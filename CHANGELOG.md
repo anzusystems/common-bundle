@@ -9,6 +9,7 @@
 * The description of a direct write tool says that it has no preview and asks for no confirmation.
 
 ### Changes
+* `HttpExceptionHandler` keeps the headers of the exception in its JSON response, e.g. `Retry-After` of a 503 and the `Retry-After` and `X-RateLimit-*` of the 429 of `McpRateLimiter`. Before, they were lost.
 * An `OptimisticLockException` of a direct write tool, the only write tool without a preview, answers `McpWriteRejectedException::createRecordChanged()` instead of `createPreviewStale()` with an empty tool name.
 * `ResourceLocker::lock()` returns at once for a name this process still holds and sets its TTL to the given `$ttl` again. Before, a second lock of the same name in one process waited for its own TTL (60 s by default), and with `blocking: false` it threw `locked_by_another_process`. One `unLock()` releases the name for every caller in the process.
 

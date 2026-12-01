@@ -10,6 +10,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 final class HttpExceptionHandlerTest extends TestCase
 {
@@ -58,6 +59,49 @@ final class HttpExceptionHandlerTest extends TestCase
                 'debug' => false,
                 'expectedStatusCode' => JsonResponse::HTTP_METHOD_NOT_ALLOWED,
                 'expectedDetail' => 'An error occurred',
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $expectedHeaders
+     *
+     * @dataProvider exceptionHeadersDataProvider
+     */
+    public function testErrorResponseKeepsExceptionHeaders(HttpException $exception, array $expectedHeaders): void
+    {
+        $response = new HttpExceptionHandler()->getErrorResponse($exception);
+
+        foreach ($expectedHeaders as $name => $value) {
+            self::assertSame($value, $response->headers->get($name));
+        }
+    }
+
+    /**
+     * @return array<string, array{exception: HttpException, expectedHeaders: array<string, string>}>
+     */
+    public static function exceptionHeadersDataProvider(): array
+    {
+        return [
+            'retry after of a service unavailable' => [
+                'exception' => new ServiceUnavailableHttpException(retryAfter: 30),
+                'expectedHeaders' => [
+                    'Retry-After' => '30',
+                ],
+            ],
+            'retry after and rate limit of too many requests' => [
+                'exception' => new TooManyRequestsHttpException(
+                    retryAfter: 60,
+                    headers: [
+                        'X-RateLimit-Limit' => '10',
+                        'X-RateLimit-Remaining' => '0',
+                    ],
+                ),
+                'expectedHeaders' => [
+                    'Retry-After' => '60',
+                    'X-RateLimit-Limit' => '10',
+                    'X-RateLimit-Remaining' => '0',
+                ],
             ],
         ];
     }
