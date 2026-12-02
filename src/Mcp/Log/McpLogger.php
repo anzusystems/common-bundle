@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Mcp\Log;
 
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\Contracts\AnzuApp;
 use MongoDB\BSON\UTCDateTime;
 use MongoDB\Collection;
@@ -17,6 +18,10 @@ final readonly class McpLogger
     public const string FIELD_PARAMS = 'params';
     public const string FIELD_USER_ID = 'userId';
     public const string FIELD_CLIENT = 'client';
+    public const string FIELD_CONNECTION_AUTH_METHOD = 'connectionAuthMethod';
+    public const string FIELD_CONNECTION_ID = 'connectionId';
+    public const string FIELD_CONNECTION_CLIENT_ID = 'connectionClientId';
+    public const string FIELD_CONNECTION_CLIENT_NAME = 'connectionClientName';
     public const string FIELD_CONTEXT_ID = 'contextId';
     public const string FIELD_DURATION_MS = 'durationMs';
     public const string FIELD_ERROR = 'error';
@@ -34,8 +39,15 @@ final readonly class McpLogger
     /**
      * @param array<string, mixed> $params
      */
-    public function log(string $tool, array $params, ?int $userId, int $durationMs, ?string $error, ?string $client): void
-    {
+    public function log(
+        string $tool,
+        array $params,
+        ?int $userId,
+        int $durationMs,
+        ?string $error,
+        ?string $client,
+        ?McpConnection $connection = null,
+    ): void {
         $this->mcpLogCollection->insertOne([
             self::FIELD_DATETIME => new UTCDateTime(AnzuApp::date()),
             self::FIELD_LEVEL_NAME => $this->resolveLevelName($error),
@@ -43,6 +55,10 @@ final readonly class McpLogger
             self::FIELD_PARAMS => $params,
             self::FIELD_USER_ID => $userId,
             self::FIELD_CLIENT => $client,
+            self::FIELD_CONNECTION_AUTH_METHOD => $connection?->authMethod->value,
+            self::FIELD_CONNECTION_ID => $connection?->id,
+            self::FIELD_CONNECTION_CLIENT_ID => $connection?->clientId,
+            self::FIELD_CONNECTION_CLIENT_NAME => $connection?->clientName,
             self::FIELD_CONTEXT_ID => AnzuApp::getContextId(),
             self::FIELD_DURATION_MS => $durationMs,
             self::FIELD_ERROR => $error,

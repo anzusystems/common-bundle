@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Mcp\Log;
 
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnectionProviderInterface;
 use Mcp\Server\Session\SessionInterface;
 use Mcp\Server\Stateless\RequestMeta;
 use Psr\Log\LoggerInterface;
@@ -29,6 +31,7 @@ final readonly class McpToolCallLogger
         private CurrentAnzuUserProvider $currentUserProvider,
         private LoggerInterface $logger,
         private McpLogger $mcpLogger,
+        private ?McpConnectionProviderInterface $connectionProvider = null,
     ) {
     }
 
@@ -39,10 +42,12 @@ final readonly class McpToolCallLogger
     {
         $userId = $this->resolveCurrentUserId();
         $client = $this->resolveClientName($session);
+        $connection = $this->connectionProvider?->provideConnection();
         $this->logger->info(self::CALL_LOG_MESSAGE, [
             self::CONTEXT_TOOL => $toolName,
             self::CONTEXT_USER_ID => $userId,
             self::CONTEXT_CLIENT => $client,
+            ...$this->createConnectionContext($connection),
             self::CONTEXT_PARAMS => $params,
             self::CONTEXT_ERROR => $error,
             self::CONTEXT_DURATION_MS => $durationMs,
@@ -55,6 +60,7 @@ final readonly class McpToolCallLogger
                 durationMs: $durationMs,
                 error: $error,
                 client: $client,
+                connection: $connection,
             );
         } catch (Throwable $exception) {
             $this->logger->error('Mcp tool call mongo log failed.', [
@@ -83,6 +89,19 @@ final readonly class McpToolCallLogger
             self::CONTEXT_TOOL => $toolName,
             self::CONTEXT_EXCEPTION => $exception,
         ]);
+    }
+
+    /**
+     * @return array<string, int|string|null>
+     */
+    private function createConnectionContext(?McpConnection $connection): array
+    {
+        return [
+            McpLogger::FIELD_CONNECTION_AUTH_METHOD => $connection?->authMethod->value,
+            McpLogger::FIELD_CONNECTION_ID => $connection?->id,
+            McpLogger::FIELD_CONNECTION_CLIENT_ID => $connection?->clientId,
+            McpLogger::FIELD_CONNECTION_CLIENT_NAME => $connection?->clientName,
+        ];
     }
 
     private function resolveClientName(SessionInterface $session): ?string

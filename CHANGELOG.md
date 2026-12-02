@@ -7,6 +7,8 @@
 * `McpToolDefinitionsCompilerPass` fails the container compilation with a `McpConfigurationException` when a direct write tool is `readOnly`, does not declare `destructive: false` and `idempotent: true`, names no `rateLimiter`, has a preview, or takes an input that implements `McpPreviewHashAwareInterface`.
 * `McpToolDefinition::$directWrite` carries the flag, so a host can mark such tools where a token is created.
 * The description of a direct write tool says that it has no preview and asks for no confirmation.
+* New `McpConnectionProviderInterface` returns the `McpConnection` a MCP request authenticated with: its auth method (`McpAuthMethod`: `oauth` or `personalAccessToken`), id, client ID and client name. A host can store it with the data a write tool changes; it serializes as an object with these four fields.
+* `McpToolCallLogger` writes the connection to `Mcp tool call.` and to `mcpLogs` as `connectionAuthMethod`, `connectionId`, `connectionClientId` and `connectionClientName`, never a token. Without a provider, or outside a MCP connection, they are `null`. `client` stays the name the client reports about itself. The log tools return the new fields.
 
 ### Changes
 * `HttpExceptionHandler` keeps the headers of the exception in its JSON response, e.g. `Retry-After` of a 503 and the `Retry-After` and `X-RateLimit-*` of the 429 of `McpRateLimiter`. Before, they were lost.

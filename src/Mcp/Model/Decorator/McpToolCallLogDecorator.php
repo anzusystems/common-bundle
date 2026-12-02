@@ -11,6 +11,8 @@ use AnzuSystems\SerializerBundle\Attributes\Serialize;
 
 final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
 {
+    private const string NO_CONNECTION_DESCRIPTION = 'Null for a call without a MCP connection or a record written before the field existed.';
+
     #[Serialize]
     public ?string $levelName {
         get => $this->readString($this->document, McpLogger::FIELD_LEVEL_NAME);
@@ -34,10 +36,34 @@ final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
         get => $this->readInt($this->document, McpLogger::FIELD_USER_ID);
     }
 
-    #[McpField(description: 'The name of the MCP client, null when it sent none.')]
+    #[McpField(description: 'The name the MCP client reports about itself, not verified, null when it sent none. The connection fields name the connection the server verified.')]
     #[Serialize]
     public ?string $client {
         get => $this->readString($this->document, McpLogger::FIELD_CLIENT);
+    }
+
+    #[McpField(description: 'How the request authenticated, verified on the server: "oauth" or "personalAccessToken". ' . self::NO_CONNECTION_DESCRIPTION)]
+    #[Serialize]
+    public ?string $connectionAuthMethod {
+        get => $this->readString($this->document, McpLogger::FIELD_CONNECTION_AUTH_METHOD);
+    }
+
+    #[McpField(description: 'The id of the OAuth connection or of the personal access token the request authenticated with. ' . self::NO_CONNECTION_DESCRIPTION)]
+    #[Serialize]
+    public ?int $connectionId {
+        get => $this->readInt($this->document, McpLogger::FIELD_CONNECTION_ID);
+    }
+
+    #[McpField(description: 'The client ID of the OAuth connection, the URL of its metadata document checked at the consent; null for a personal access token. ' . self::NO_CONNECTION_DESCRIPTION)]
+    #[Serialize]
+    public ?string $connectionClientId {
+        get => $this->readString($this->document, McpLogger::FIELD_CONNECTION_CLIENT_ID);
+    }
+
+    #[McpField(description: 'The client name of the OAuth consent, or the name of the personal access token. ' . self::NO_CONNECTION_DESCRIPTION)]
+    #[Serialize]
+    public ?string $connectionClientName {
+        get => $this->readString($this->document, McpLogger::FIELD_CONNECTION_CLIENT_NAME);
     }
 
     #[Serialize]

@@ -569,7 +569,16 @@ again.
 
 The round that only asks has no row in `mcpLogs`, only `Mcp tool confirmation asked.` in the `mcp` channel, with `tool`,
 `userId`, `params` and `durationMs`. `Mcp tool call.` and `mcpLogs` have the `client` field: the client name from the
-request on revision 2026-07-28, from the session on a handshake revision, otherwise `null`.
+request on revision 2026-07-28, from the session on a handshake revision, otherwise `null`. The client reports this name
+about itself, nobody checks it.
+
+The connection the request authenticated with is in `connectionAuthMethod` (`McpAuthMethod`: `oauth` or
+`personalAccessToken`), `connectionId`, `connectionClientId` and `connectionClientName`. They come from the service
+registered under the id `McpConnectionProviderInterface` (`anzusystems/auth-bundle` provides one for OAuth connections
+and personal access tokens), whose `provideConnection()` returns a `McpConnection` or `null` for a request without a MCP
+connection. Without such a service, or with `null`, the four fields are `null`; a token is never logged. A host can
+store the `McpConnection` with the data a write tool changes: it serializes as an object with `authMethod`, `id`,
+`clientId` and `clientName`.
 
 `McpCompilerPass` sets three things on the server builder, and it does nothing when the server has no builder:
 
