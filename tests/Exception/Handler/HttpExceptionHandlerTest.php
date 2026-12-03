@@ -64,9 +64,9 @@ final class HttpExceptionHandlerTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $expectedHeaders
-     *
      * @dataProvider exceptionHeadersDataProvider
+     *
+     * @param array<string, string> $expectedHeaders
      */
     public function testErrorResponseKeepsExceptionHeaders(HttpException $exception, array $expectedHeaders): void
     {
