@@ -55,15 +55,25 @@ final readonly class McpLogger
             self::FIELD_PARAMS => $params,
             self::FIELD_USER_ID => $userId,
             self::FIELD_CLIENT => $client,
-            self::FIELD_CONNECTION_AUTH_METHOD => $connection?->authMethod->value,
-            self::FIELD_CONNECTION_ID => $connection?->id,
-            self::FIELD_CONNECTION_CLIENT_ID => $connection?->clientId,
-            self::FIELD_CONNECTION_CLIENT_NAME => $connection?->clientName,
+            ...$this->createConnectionFields($connection),
             self::FIELD_CONTEXT_ID => AnzuApp::getContextId(),
             self::FIELD_DURATION_MS => $durationMs,
             self::FIELD_ERROR => $error,
             self::FIELD_HINT => self::HINT,
         ]);
+    }
+
+    /**
+     * @return array<string, int|string|null>
+     */
+    public function createConnectionFields(?McpConnection $connection): array
+    {
+        return [
+            self::FIELD_CONNECTION_AUTH_METHOD => $connection?->authMethod->value,
+            self::FIELD_CONNECTION_ID => $connection?->id,
+            self::FIELD_CONNECTION_CLIENT_ID => $connection?->clientId,
+            self::FIELD_CONNECTION_CLIENT_NAME => $connection?->clientName,
+        ];
     }
 
     private function resolveLevelName(?string $error): string
