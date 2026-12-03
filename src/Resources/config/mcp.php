@@ -28,6 +28,7 @@ use AnzuSystems\CommonBundle\Mcp\McpWriteRateLimiter;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpContextIdResolver;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpDateWindowResolver;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnectionProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteGuard;
 use AnzuSystems\CommonBundle\Mcp\Security\McpHostChecker;
 use AnzuSystems\CommonBundle\Mcp\Security\McpInputEnricherInterface;
@@ -158,6 +159,7 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$currentUserProvider', service(CurrentAnzuUserProvider::class))
         ->arg('$logger', service('logger'))
         ->arg('$mcpLogger', service(McpLogger::class))
+        ->arg('$connectionProvider', service(McpConnectionProviderInterface::class)->nullOnInvalid())
         ->tag('monolog.logger', ['channel' => 'mcp'])
     ;
 

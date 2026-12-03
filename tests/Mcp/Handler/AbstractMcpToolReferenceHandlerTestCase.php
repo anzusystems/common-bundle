@@ -14,6 +14,7 @@ use AnzuSystems\CommonBundle\Mcp\Model\McpLogsByContextResult;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnectionProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpInputEnricherInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpPreviewHashReservation;
 use AnzuSystems\CommonBundle\Mcp\Security\McpToolAccessChecker;
@@ -366,6 +367,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         bool $directWrite = false,
         ?RateLimiterFactoryInterface $rateLimiter = null,
         bool $writeConfirmation = true,
+        ?McpConnectionProviderInterface $connectionProvider = null,
     ): McpToolReferenceHandler {
         $this->insertedDocuments = [];
 
@@ -457,6 +459,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
                 currentUserProvider: $currentUserProvider,
                 logger: $logger,
                 mcpLogger: new McpLogger($collection),
+                connectionProvider: $connectionProvider,
             ),
             validator: Validation::createValidatorBuilder()
                 ->enableAttributeMapping()

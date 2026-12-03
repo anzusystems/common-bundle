@@ -24,12 +24,13 @@ final class HttpExceptionHandler implements ExceptionHandlerInterface
     public function getErrorResponse(Throwable $exception): JsonResponse
     {
         return new JsonResponse(
-            [
+            data: [
                 'error' => self::ERROR,
                 'detail' => $this->debug ? $exception->getMessage() : 'An error occurred',
                 'contextId' => AnzuApp::getContextId(),
             ],
-            $exception->getStatusCode()
+            status: $exception->getStatusCode(),
+            headers: $exception->getHeaders(),
         );
     }
 
