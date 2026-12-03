@@ -575,7 +575,7 @@ about itself, nobody checks it.
 The connection the request authenticated with is in `connectionAuthMethod` (`McpAuthMethod`: `oauth` or
 `personalAccessToken`), `connectionId`, `connectionClientId` and `connectionClientName`. They come from the service
 registered under the id `McpConnectionProviderInterface` (`anzusystems/auth-bundle` provides one for OAuth connections
-and personal access tokens), whose `provideConnection()` returns a `McpConnection` or `null` for a request without a MCP
+and personal access tokens), whose `provideConnection()` returns a `McpConnection` or `null` for a request without an MCP
 connection. Without such a service, or with `null`, the four fields are `null`; a token is never logged. A host can
 store the `McpConnection` with the data a write tool changes: it serializes as an object with `authMethod`, `id`,
 `clientId` and `clientName`.

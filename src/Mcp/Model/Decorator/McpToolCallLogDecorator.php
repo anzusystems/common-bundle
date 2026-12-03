@@ -6,12 +6,13 @@ namespace AnzuSystems\CommonBundle\Mcp\Model\Decorator;
 
 use AnzuSystems\CommonBundle\Mcp\Attribute\McpField;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
+use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawArrayHandler;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 
 final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
 {
-    private const string NO_CONNECTION_DESCRIPTION = 'Null for a call without a MCP connection or a record written before the field existed.';
+    private const string NO_CONNECTION_DESCRIPTION = 'Null for a call without an MCP connection or a record written before the field existed.';
 
     #[Serialize]
     public ?string $levelName {
@@ -42,7 +43,7 @@ final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
         get => $this->readString($this->document, McpLogger::FIELD_CLIENT);
     }
 
-    #[McpField(description: 'How the request authenticated, verified on the server: "oauth" or "personalAccessToken". ' . self::NO_CONNECTION_DESCRIPTION)]
+    #[McpField(description: 'How the request authenticated, verified on the server: "' . McpAuthMethod::OAuth->value . '" or "' . McpAuthMethod::PersonalAccessToken->value . '". ' . self::NO_CONNECTION_DESCRIPTION)]
     #[Serialize]
     public ?string $connectionAuthMethod {
         get => $this->readString($this->document, McpLogger::FIELD_CONNECTION_AUTH_METHOD);
