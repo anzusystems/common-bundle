@@ -88,7 +88,7 @@ final class CommandLockSubscriber implements EventSubscriberInterface
         }
 
         $this->lockName = (string) preg_replace(
-            pattern: '/[^a-zA-z_]/',
+            pattern: '/[^a-zA-Z0-9_]/',
             replacement: '_',
             subject: ltrim($this->getNameFromArgs($input->getArguments()), '_')
         );
