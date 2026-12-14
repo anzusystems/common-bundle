@@ -6,6 +6,7 @@ namespace AnzuSystems\CommonBundle\Tests\DependencyInjection;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\DependencyInjection\AnzuSystemsCommonExtension;
+use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\McpRateLimiter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteDependencyProviderInterface;
@@ -35,6 +36,7 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     private const string LOCK_FACTORY_ARGUMENT = '$lockFactory';
     private const string FALLBACK_LOCALE = 'sk';
     private const string CACHE_POOL_ID = 'example.cache';
+    private const string SERVER_TITLE = 'Example CMS (staging)';
 
     public function testRateLimiterLocksTheSlidingWindowWithARedisLockFactory(): void
     {
@@ -141,6 +143,29 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         return [
             'off by default' => [[], false],
             'enabled' => [['write_confirmation' => true], true],
+        ];
+    }
+
+    /**
+     * @dataProvider serverTitleProvider
+     *
+     * @param array<string, string> $mcp
+     */
+    public function testServerTitleReachesTheServerInfo(array $mcp, ?string $expectedTitle): void
+    {
+        $container = $this->buildContainer(mcp: $mcp);
+
+        self::assertSame($expectedTitle, $container->getParameter(McpCompilerPass::SERVER_TITLE_PARAM));
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string|null}>
+     */
+    public static function serverTitleProvider(): array
+    {
+        return [
+            'no title by default' => [[], null],
+            'configured title' => [['server_title' => self::SERVER_TITLE], self::SERVER_TITLE],
         ];
     }
 
