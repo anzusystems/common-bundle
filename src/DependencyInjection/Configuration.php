@@ -346,6 +346,7 @@ final class Configuration implements ConfigurationInterface
             ->canBeEnabled()
             ->children()
                 ->scalarNode('server_name')->defaultValue('default')->end()
+                ->scalarNode('server_title')->defaultNull()->end()
                 ->scalarNode('instructions_file')->defaultNull()->end()
                 ->variableNode('allowed_hosts')->defaultValue([])->end()
                 // prepend() processes this config before env placeholders exist, so a booleanNode refuses %env(bool:…)%.

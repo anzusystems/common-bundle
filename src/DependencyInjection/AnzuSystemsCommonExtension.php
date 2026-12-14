@@ -677,6 +677,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $container->setParameter(McpCompilerPass::SERVER_NAME_PARAM, $mcp['server_name']);
         $container->setParameter(AsMcpTool::LOG_TOOLS_PERMISSION_PARAM, $mcp['log_tools_permission']);
         $container->setParameter(McpCompilerPass::INSTRUCTIONS_FILE_PARAM, $mcp['instructions_file']);
+        $container->setParameter(McpCompilerPass::SERVER_TITLE_PARAM, $mcp['server_title']);
 
         $sessionCacheDefinition = new Definition(Psr16Cache::class);
         $sessionCacheDefinition->setArgument('$pool', new Reference($mcp['session']['cache_pool']));

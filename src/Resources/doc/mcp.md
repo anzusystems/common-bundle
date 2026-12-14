@@ -29,6 +29,7 @@ infrastructure after a bundle upgrade.
        mcp:
            enabled: true
            server_name: 'default'
+           server_title: '%env(ANZU_MCP_SERVER_TITLE)%'
            instructions_file: '%kernel.project_dir%/config/mcp/instructions.md'
            allowed_hosts: '%env(csv:ANZU_MCP_ALLOWED_HOSTS)%'
            pod: '%env(bool:ANZU_MCP_POD)%'
@@ -54,6 +55,9 @@ infrastructure after a bundle upgrade.
    ```
    `instructions_file` is a Markdown file that `McpCompilerPass` reads into the server instructions; it is a container
    resource, so an edit rebuilds the container in dev.
+   `server_title` is the `title` of `serverInfo` in the `initialize` answer, the name a client shows to people (the
+   `name` of `mcp.servers` stays for programs); default `null` sends none. Some clients offer it as the name of a new
+   connector, so a different title per environment tells them apart.
    `write_confirmation` turns on the question before a write (see "Write confirmation" below), default `false`.
    `confirmation_fallback_locale` is the language of the write confirmation for a user without `AnzuUser::getLocale()`;
    the default `null` uses the default locale of the translator. Set it when `framework.default_locale` is not the

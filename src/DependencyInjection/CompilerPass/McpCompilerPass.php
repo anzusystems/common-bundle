@@ -19,6 +19,7 @@ final class McpCompilerPass implements CompilerPassInterface
 
     public const string SERVER_NAME_PARAM = 'anzu_systems_common.mcp.server_name';
     public const string INSTRUCTIONS_FILE_PARAM = 'anzu_systems_common.mcp.instructions_file';
+    public const string SERVER_TITLE_PARAM = 'anzu_systems_common.mcp.server_title';
     public const string BUILDER_ID_FORMAT = 'mcp.server.%s.builder';
     public const string SESSION_CACHE_ID = 'anzu_systems_common.mcp.session_cache';
 
@@ -26,6 +27,7 @@ final class McpCompilerPass implements CompilerPassInterface
     public const float SUBSCRIPTION_LIFETIME_SECONDS = 0.001;
 
     private const string SET_INSTRUCTIONS_METHOD = 'setInstructions';
+    private const string SET_SERVER_INFO_METHOD = 'setServerInfo';
     private const string SET_CAPABILITIES_METHOD = 'setCapabilities';
     private const string SET_SUBSCRIPTION_LIFETIME_METHOD = 'setSubscriptionLifetime';
     private const string WITHOUT_INPUT_REQUIRED_SHIM_METHOD = 'withoutInputRequiredShim';
@@ -43,6 +45,7 @@ final class McpCompilerPass implements CompilerPassInterface
             ->setAlias(sprintf('mcp.server.%s.controller', $serverName), McpController::class)
             ->setPublic(true);
         $this->setInstructionsFromFile($container, $serverName);
+        $this->setServerTitle($container, $serverName);
         $this->configureServerBuilder($container, $serverName);
     }
 
@@ -67,6 +70,32 @@ final class McpCompilerPass implements CompilerPassInterface
             ->getDefinition($builderId)
             ->removeMethodCall(self::SET_INSTRUCTIONS_METHOD)
             ->addMethodCall(self::SET_INSTRUCTIONS_METHOD, [$instructions]);
+    }
+
+    /**
+     * symfony/mcp-bundle passes no title to the SDK, and some clients name a new connector after it.
+     */
+    private function setServerTitle(ContainerBuilder $container, string $serverName): void
+    {
+        if (false === $container->hasParameter(self::SERVER_TITLE_PARAM)) {
+            return;
+        }
+        $title = $container->getParameter(self::SERVER_TITLE_PARAM);
+        if (false === is_string($title)) {
+            return;
+        }
+        $builderId = $this->resolveBuilderId($serverName);
+        if (false === $container->hasDefinition($builderId)) {
+            throw McpConfigurationException::createServerNotConfigured($serverName, self::SERVER_NAME_PARAM);
+        }
+        $builder = $container->getDefinition($builderId);
+        $serverInfoCall = array_find(
+            $builder->getMethodCalls(),
+            static fn (array $methodCall): bool => self::SET_SERVER_INFO_METHOD === $methodCall[0],
+        ) ?? throw McpConfigurationException::createServerNotConfigured($serverName, self::SERVER_NAME_PARAM);
+        $builder
+            ->removeMethodCall(self::SET_SERVER_INFO_METHOD)
+            ->addMethodCall(self::SET_SERVER_INFO_METHOD, [...$serverInfoCall[1], '$title' => $title]);
     }
 
     private function configureServerBuilder(ContainerBuilder $container, string $serverName): void
