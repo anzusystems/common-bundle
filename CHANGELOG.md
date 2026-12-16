@@ -1,6 +1,7 @@
 ## Unreleased
 
 ### Features
+* New option `mcp.server_title`: `McpCompilerPass` passes it to `setServerInfo()` of the server as the `title` of `serverInfo`, which `symfony/mcp-bundle` does not send. Some clients offer it as the name of a new connector. Default `null` sends no title.
 * `#[AsMcpTool(directWrite: true)]` declares a write tool for a small, idempotent and reversible change of state, e.g. taking or releasing a short-lived edit lock: it has no preview, no `previewHash` and asks for no confirmation, one call does it.
 * A direct write tool stays a write tool: a token gets it only by name, read-only mode refuses it, it counts as the one write of an HTTP request, and a successful call reaches the audit log.
 * A direct write tool takes one token of its `rateLimiter` before it runs, also when the tool then refuses the call.
