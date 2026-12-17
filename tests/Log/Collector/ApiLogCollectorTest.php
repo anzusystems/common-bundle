@@ -236,6 +236,25 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         self::assertNull($document[ApiLog::FIELD_CREDENTIAL]);
     }
 
+    public function testAuthFailureOfAKnownConnectionHasItsOwner(): void
+    {
+        $this->collector->recordAuthFailure(new ApiLogAuthFailure(
+            channel: ApiLogChannel::Mcp,
+            failureReason: self::FAILURE_REASON,
+            tokenKind: self::TOKEN_KIND,
+            connection: self::createConnection(),
+            userId: self::USER_ID,
+        ));
+
+        $document = $this->findApiLogDocuments()[0];
+        self::assertSame(ApiLogEvent::AuthFailure->value, $document[ApiLog::FIELD_EVENT]);
+        self::assertSame(self::FAILURE_REASON, $document[ApiLog::FIELD_FAILURE_REASON]);
+        self::assertSame(self::TOKEN_KIND, $document[ApiLog::FIELD_TOKEN_KIND]);
+        self::assertSame(self::USER_ID, $document[ApiLog::FIELD_USER_ID]);
+        self::assertSame(McpAuthMethod::PersonalAccessToken->value, $document[ApiLog::FIELD_CREDENTIAL][ApiLog::KEY_TYPE]);
+        self::assertSame(self::CONNECTION_ID, $document[ApiLog::FIELD_CREDENTIAL][ApiLog::KEY_ID]);
+    }
+
     public function testDisabledCollectorSendsNothing(): void
     {
         $transport = new InMemoryTransport();

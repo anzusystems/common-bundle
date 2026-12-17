@@ -2,22 +2,21 @@
 
 declare(strict_types=1);
 
-namespace AnzuSystems\CommonBundle\Event;
+namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Model;
 
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\Collection;
-use Symfony\Contracts\EventDispatcher\Event;
 
-final class ApiUsageHoursProcessedEvent extends Event
+final readonly class ApiUsageProcessedHours
 {
     /**
      * @param Collection<int, ApiLogHourlyGroup> $groups all channels of the window
      */
     public function __construct(
-        public readonly DateTimeImmutable $from,
-        public readonly DateTimeImmutable $until,
-        public readonly Collection $groups,
+        public DateTimeImmutable $from,
+        public DateTimeImmutable $until,
+        public Collection $groups,
     ) {
     }
 }

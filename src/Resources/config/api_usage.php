@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageAnomalyDetectorInterface;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
@@ -44,13 +46,18 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$serializer', service(Serializer::class))
     ;
 
+    $services->set(ApiUsageProcessLock::class)
+        ->arg('$resourceLocker', service(ResourceLocker::class))
+        ->public()
+    ;
+
     $services->set(ApiUsageProcessFacade::class)
         ->arg('$apiLogFinder', service(ApiLogFinder::class))
         ->arg('$apiUsageHourlyFactory', service(ApiUsageHourlyFactory::class))
         ->arg('$apiUsageHourlyManager', service(ApiUsageHourlyManager::class))
         ->arg('$apiUsageHourlyRepository', service(ApiUsageHourlyRepository::class))
-        ->arg('$resourceLocker', service(ResourceLocker::class))
-        ->arg('$eventDispatcher', service('event_dispatcher'))
+        ->arg('$apiUsageProcessLock', service(ApiUsageProcessLock::class))
+        ->arg('$anomalyDetector', service(ApiUsageAnomalyDetectorInterface::class)->nullOnInvalid())
         ->arg('$usageHourlyRetentionDays', null)
     ;
 

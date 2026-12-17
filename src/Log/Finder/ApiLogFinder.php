@@ -5,62 +5,62 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Log\Finder;
 
 use AnzuSystems\CommonBundle\ApiFilter\ApiInfiniteResponseList;
-use AnzuSystems\CommonBundle\ApiFilter\ApiParams;
-use AnzuSystems\CommonBundle\Log\Factory\ApiLogFilterFactory;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogAuthFailureIpGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
+use AnzuSystems\CommonBundle\Log\Model\Filter\AbstractApiLogCallFilter;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogAuthFailureFilter;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogMyCallFilter;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
+use AnzuSystems\CommonBundle\Validator\Validator;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\Collection;
 
 final readonly class ApiLogFinder
 {
     public const int HOURLY_GROUPS_MAX_TIME_MS = 120_000;
+    public const int LIMIT_MIN = 1;
+    public const int LIMIT_MAX = 100;
+    public const int LIMIT_DEFAULT = 20;
+
+    private const string RETENTION_MODIFIER = '-%d days';
 
     public function __construct(
         private ApiLogRepository $apiLogRepository,
-        private ApiLogFilterFactory $apiLogFilterFactory,
+        private Validator $validator,
     ) {
     }
 
     /**
      * @return ApiInfiniteResponseList<ApiLog>
      */
-    public function findCalls(ApiParams $apiParams): ApiInfiniteResponseList
+    public function findCalls(ApiLogCallFilter $filter): ApiInfiniteResponseList
     {
-        $filter = $this->apiLogFilterFactory->createCallFilter($apiParams);
-
-        return $this->createList(
-            items: $this->apiLogRepository->findAllByCallFilter($filter),
-            limit: $filter->limit,
-            offset: $filter->offset,
-        );
+        return $this->findCallsByFilterAndUser(filter: $filter, userId: $filter->userId);
     }
 
     /**
      * @return ApiInfiniteResponseList<ApiLog>
      */
-    public function findCallsByUser(ApiParams $apiParams, int $userId): ApiInfiniteResponseList
+    public function findCallsByUser(ApiLogMyCallFilter $filter, int $userId): ApiInfiniteResponseList
     {
-        $filter = $this->apiLogFilterFactory->createCallFilterForUser(apiParams: $apiParams, userId: $userId);
-
-        return $this->createList(
-            items: $this->apiLogRepository->findAllByCallFilter($filter),
-            limit: $filter->limit,
-            offset: $filter->offset,
-        );
+        return $this->findCallsByFilterAndUser(filter: $filter, userId: $userId);
     }
 
     /**
      * @return ApiInfiniteResponseList<ApiLogAuthFailureIpGroup>
      */
-    public function findAuthFailureIpGroups(ApiParams $apiParams): ApiInfiniteResponseList
+    public function findAuthFailureIpGroups(ApiLogAuthFailureFilter $filter): ApiInfiniteResponseList
     {
-        $filter = $this->apiLogFilterFactory->createAuthFailureFilter($apiParams);
+        $this->validator->validate($filter);
 
         return $this->createList(
-            items: $this->apiLogRepository->findAllAuthFailureIpGroupsByFilter($filter),
+            items: $this->apiLogRepository->findAllAuthFailureIpGroupsByFilter(
+                filter: $filter,
+                from: $this->resolveFrom($filter->from),
+                until: $this->resolveUntil($filter->to),
+            ),
             limit: $filter->limit,
             offset: $filter->offset,
         );
@@ -76,6 +76,40 @@ final readonly class ApiLogFinder
             until: $until,
             maxTimeMs: self::HOURLY_GROUPS_MAX_TIME_MS,
         );
+    }
+
+    /**
+     * @return ApiInfiniteResponseList<ApiLog>
+     */
+    private function findCallsByFilterAndUser(AbstractApiLogCallFilter $filter, ?int $userId): ApiInfiniteResponseList
+    {
+        $this->validator->validate($filter);
+
+        return $this->createList(
+            items: $this->apiLogRepository->findAllByCallFilter(
+                filter: $filter,
+                userId: $userId,
+                from: $this->resolveFrom($filter->from),
+                until: $this->resolveUntil($filter->to),
+            ),
+            limit: $filter->limit,
+            offset: $filter->offset,
+        );
+    }
+
+    private function resolveFrom(?DateTimeImmutable $from): DateTimeImmutable
+    {
+        $retentionStart = new DateTimeImmutable(sprintf(self::RETENTION_MODIFIER, ApiLog::RETENTION_DAYS));
+        if (null === $from || $from < $retentionStart) {
+            return $retentionStart;
+        }
+
+        return $from;
+    }
+
+    private function resolveUntil(?DateTimeImmutable $to): DateTimeImmutable
+    {
+        return $to ?? new DateTimeImmutable();
     }
 
     /**

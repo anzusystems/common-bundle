@@ -4,28 +4,25 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Facade;
 
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageAnomalyDetectorInterface;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Manager\ApiUsageHourlyManager;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageHourDigest;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessedHours;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
-use AnzuSystems\CommonBundle\Event\ApiUsageHoursProcessedEvent;
-use AnzuSystems\CommonBundle\Exception\ResourceLockedException;
 use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
-use AnzuSystems\CommonBundle\Util\ResourceLocker;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\Common\Collections\Collection;
 use RuntimeException;
-use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
 final readonly class ApiUsageProcessFacade
 {
-    public const string LOCK_NAME = 'api_usage_process';
-    public const float LOCK_TTL_SECONDS = 600.0;
     public const string ERROR_REPLACE_FAILED = 'api_usage_hourly_replace_failed';
     public const int DELETE_BATCH_SIZE = 10_000;
 
@@ -39,8 +36,8 @@ final readonly class ApiUsageProcessFacade
         private ApiUsageHourlyFactory $apiUsageHourlyFactory,
         private ApiUsageHourlyManager $apiUsageHourlyManager,
         private ApiUsageHourlyRepository $apiUsageHourlyRepository,
-        private ResourceLocker $resourceLocker,
-        private EventDispatcherInterface $eventDispatcher,
+        private ApiUsageProcessLock $apiUsageProcessLock,
+        private ?ApiUsageAnomalyDetectorInterface $anomalyDetector = null,
         private ?int $usageHourlyRetentionDays = null,
     ) {
     }
@@ -49,20 +46,20 @@ final readonly class ApiUsageProcessFacade
     {
         $until = $this->createStartOfCurrentHour()->modify(self::NEXT_HOUR);
         $from = $until->modify(sprintf('-%d hours', self::RECENT_HOURS));
-        if (false === $this->renewLock()) {
+        if (false === $this->apiUsageProcessLock->renew()) {
             return ApiUsageProcessResult::createLocked();
         }
         try {
             $groups = $this->apiLogFinder->findHourlyGroups(from: $from, until: $until);
             $hourlyRows = $this->replaceHours(from: $from, until: $until, groups: $groups);
-            if (false === $this->renewLock()) {
+            if (false === $this->apiUsageProcessLock->renew()) {
                 return new ApiUsageProcessResult(locked: true, hourlyRows: $hourlyRows);
             }
-            $this->eventDispatcher->dispatch(new ApiUsageHoursProcessedEvent(from: $from, until: $until, groups: $groups));
+            $this->anomalyDetector?->detect(new ApiUsageProcessedHours(from: $from, until: $until, groups: $groups));
 
             return new ApiUsageProcessResult(locked: false, hourlyRows: $hourlyRows);
         } finally {
-            $this->resourceLocker->unLock(self::LOCK_NAME);
+            $this->apiUsageProcessLock->release();
         }
     }
 
@@ -71,7 +68,7 @@ final readonly class ApiUsageProcessFacade
         try {
             return $this->replaceDays(firstDay: $firstDay, lastDay: $lastDay);
         } finally {
-            $this->resourceLocker->unLock(self::LOCK_NAME);
+            $this->apiUsageProcessLock->release();
         }
     }
 
@@ -90,19 +87,7 @@ final readonly class ApiUsageProcessFacade
                 hourlyRows: $result->hourlyRows,
             );
         } finally {
-            $this->resourceLocker->unLock(self::LOCK_NAME);
-        }
-    }
-
-    /**
-     * @phpstan-impure
-     */
-    public function renewLock(): bool
-    {
-        try {
-            return $this->resourceLocker->lock(resource: self::LOCK_NAME, blocking: false, ttl: self::LOCK_TTL_SECONDS);
-        } catch (ResourceLockedException) {
-            return false;
+            $this->apiUsageProcessLock->release();
         }
     }
 
@@ -111,7 +96,7 @@ final readonly class ApiUsageProcessFacade
         $hourlyRows = 0;
         $until = $lastDay->modify(self::NEXT_DAY);
         for ($hour = $firstDay; $hour < $until; $hour = $hour->modify(self::NEXT_HOUR)) {
-            if (false === $this->renewLock()) {
+            if (false === $this->apiUsageProcessLock->renew()) {
                 return new ApiUsageProcessResult(locked: true, hourlyRows: $hourlyRows);
             }
             $nextHour = $hour->modify(self::NEXT_HOUR);
@@ -128,7 +113,7 @@ final readonly class ApiUsageProcessFacade
         do {
             $deleted = $this->apiUsageHourlyRepository->deleteBatchByHourBefore(before: $before, batchSize: self::DELETE_BATCH_SIZE);
             $deletedRows += $deleted;
-            if (false === $this->renewLock()) {
+            if (false === $this->apiUsageProcessLock->renew()) {
                 return new ApiUsageProcessResult(locked: true, hourlyRows: $hourlyRows, deletedRows: $deletedRows);
             }
         } while (self::DELETE_BATCH_SIZE === $deleted);

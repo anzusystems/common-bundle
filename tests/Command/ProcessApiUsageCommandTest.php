@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Tests\Command;
 
 use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
-use AnzuSystems\CommonBundle\Event\ApiUsageHoursProcessedEvent;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogConnectionOperation;
@@ -17,11 +18,11 @@ use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
+use AnzuSystems\CommonBundle\Tests\Data\Domain\ApiUsage\RecordingApiUsageAnomalyDetector;
 use AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
 use AnzuSystems\CommonBundle\Util\ResourceLocker;
 use AnzuSystems\SerializerBundle\Serializer;
-use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
@@ -30,7 +31,6 @@ use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\RedisStore;
@@ -48,10 +48,10 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     private const int USER_ID = 1;
     private const int OTHER_USER_ID = 2;
     private const int CONNECTION_ID = 10;
-    private const string LISTENER_FAILURE = 'listener failed';
+    private const string LOCK_KEY = ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessLock::LOCK_NAME;
 
     private EntityManagerInterface $entityManager;
-    private ?Closure $listener = null;
+    private RecordingApiUsageAnomalyDetector $anomalyDetector;
     private ?LockInterface $otherLock = null;
 
     protected function setUp(): void
@@ -63,14 +63,14 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             ->execute();
         $this->entityManager->clear();
         $this->clearApiLogs();
+        $anomalyDetector = self::getContainer()->get(RecordingApiUsageAnomalyDetector::class);
+        self::assertInstanceOf(RecordingApiUsageAnomalyDetector::class, $anomalyDetector);
+        $this->anomalyDetector = $anomalyDetector;
     }
 
     protected function tearDown(): void
     {
-        if ($this->listener instanceof Closure) {
-            $this->getEventDispatcher()->removeListener(ApiUsageHoursProcessedEvent::class, $this->listener);
-            $this->listener = null;
-        }
+        $this->anomalyDetector->reset();
         $this->otherLock?->release();
         $this->otherLock = null;
     }
@@ -308,57 +308,65 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
     }
 
-    public function testEventOfTheRecentHoursComesAfterTheRowsAreWritten(): void
+    public function testAnomalyDetectorGetsTheRecentHoursAfterTheRowsAreWritten(): void
     {
         $hour = self::createAnchor(self::ANCHOR_HOUR);
         $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +1 minute')));
-        $facade = self::getContainer()->get(ApiUsageProcessFacade::class);
-        $resourceLocker = self::getContainer()->get(ResourceLocker::class . '.test');
-        $events = [];
-        $rowsAtEvent = [];
-        $renewals = [];
-        $this->addListener(function (ApiUsageHoursProcessedEvent $event) use (&$events, &$rowsAtEvent, &$renewals, $facade, $resourceLocker): void {
-            $events[] = $event;
-            $rowsAtEvent[] = count($this->findRows());
-            $renewals[] = $facade->renewLock();
-            $resourceLocker->unLock(ApiUsageProcessFacade::LOCK_NAME);
-            $this->otherLock = $this->createOtherLock();
-            $this->otherLock->acquire();
-            $renewals[] = $facade->renewLock();
-            $this->otherLock->release();
-        });
 
         $this->executeCommand([]);
         $this->executeCommand(['--yesterday' => true]);
         $day = $hour->modify('-1 day')->format(self::DAY_FORMAT);
         $this->executeCommand(['--from' => $day, '--to' => $day]);
 
-        self::assertCount(1, $events);
-        self::assertSame($hour->modify('-2 hours')->getTimestamp(), $events[0]->from->getTimestamp());
-        self::assertSame($hour->modify('+1 hour')->getTimestamp(), $events[0]->until->getTimestamp());
-        self::assertCount(1, $events[0]->groups);
-        self::assertSame([1], $rowsAtEvent);
-        self::assertSame([true, false], $renewals);
+        $detectedHours = $this->anomalyDetector->detectedHours;
+        self::assertCount(1, $detectedHours);
+        self::assertSame($hour->modify('-2 hours')->getTimestamp(), $detectedHours[0]->from->getTimestamp());
+        self::assertSame($hour->modify('+1 hour')->getTimestamp(), $detectedHours[0]->until->getTimestamp());
+        self::assertCount(1, $detectedHours[0]->groups);
+        self::assertSame([1], $this->anomalyDetector->storedRowCounts);
+        self::assertSame([true], $this->anomalyDetector->lockRenewals);
     }
 
-    public function testFailingListenerFailsTheCommandAndKeepsTheRows(): void
+    public function testRenewalFailsAfterAnotherProcessTookTheLockOver(): void
+    {
+        $processLock = self::getContainer()->get(ApiUsageProcessLock::class);
+        self::assertInstanceOf(ApiUsageProcessLock::class, $processLock);
+        self::assertTrue($processLock->renew());
+        $this->getTestRedis()->del(self::LOCK_KEY);
+        $this->otherLock = $this->createOtherLock();
+        $this->otherLock->acquire();
+
+        self::assertFalse($processLock->renew());
+    }
+
+    public function testFailingAnomalyDetectorFailsTheCommandAndKeepsTheRows(): void
     {
         $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
-        $this->addListener(static function (): void {
-            throw new RuntimeException(self::LISTENER_FAILURE);
-        });
+        $this->anomalyDetector->isFailing = true;
 
         try {
             $this->executeCommand([]);
             self::fail('The command must fail.');
         } catch (RuntimeException $exception) {
-            self::assertSame(self::LISTENER_FAILURE, $exception->getMessage());
+            self::assertSame(RecordingApiUsageAnomalyDetector::ERROR_DETECTION_FAILED, $exception->getMessage());
         }
 
         self::assertCount(1, $this->findRows());
-        $redis = self::getContainer()->get('TestRedis');
-        self::assertInstanceOf(Redis::class, $redis);
-        self::assertSame(0, $redis->exists(ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessFacade::LOCK_NAME));
+        self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
+    }
+
+    public function testRecentHoursAreProcessedWithoutAnAnomalyDetector(): void
+    {
+        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
+        $facade = self::getContainer()->get(ApiUsageProcessFacade::class . '.withoutAnomalyDetector');
+        self::assertInstanceOf(ApiUsageProcessFacade::class, $facade);
+
+        $result = $facade->processRecentHours();
+
+        self::assertEquals(new ApiUsageProcessResult(locked: false, hourlyRows: 1), $result);
+        self::assertCount(1, $this->findRows());
+        self::assertSame([], $this->anomalyDetector->detectedHours);
+        self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
     }
 
     private static function createAnchor(string $anchor): DateTimeImmutable
@@ -472,27 +480,18 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         return $row->getId();
     }
 
-    private function addListener(Closure $listener): void
-    {
-        $this->listener = $listener;
-        $this->getEventDispatcher()->addListener(ApiUsageHoursProcessedEvent::class, $listener);
-    }
-
-    private function getEventDispatcher(): EventDispatcherInterface
-    {
-        $dispatcher = self::getContainer()->get('event_dispatcher');
-        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
-
-        return $dispatcher;
-    }
-
     private function createOtherLock(): LockInterface
+    {
+        return new LockFactory(new RedisStore($this->getTestRedis()))
+            ->createLock(self::LOCK_KEY);
+    }
+
+    private function getTestRedis(): Redis
     {
         $redis = self::getContainer()->get('TestRedis');
         self::assertInstanceOf(Redis::class, $redis);
 
-        return new LockFactory(new RedisStore($redis))
-            ->createLock(ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessFacade::LOCK_NAME);
+        return $redis;
     }
 
     private static function createConnection(string $name): McpConnection

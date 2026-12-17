@@ -4,21 +4,24 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Log\Finder;
 
-use AnzuSystems\CommonBundle\ApiFilter\ApiParams;
+use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogAuthFailureIpGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogAuthFailureFilter;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
+use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogMyCallFilter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
+use AnzuSystems\SerializerBundle\Serializer;
 use DateTimeImmutable;
 use DateTimeZone;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 final class ApiLogFinderTest extends AnzuKernelTestCase
 {
@@ -38,7 +41,8 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     private const string UNKNOWN_TOKEN = 'unknownToken';
     private const string REVOKED_TOKEN = 'revokedToken';
     private const string MISSING_TOKEN = 'missingToken';
-    private const string DATETIME_FORMAT = 'Y-m-d\TH:i:s.vP';
+    private const string QUERY_DATETIME_FORMAT = 'Y-m-d\TH:i:s.u\Z';
+    private const array QUERY_DATETIME_FIELDS = ['from', 'to'];
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
 
     private ApiLogFinder $finder;
@@ -58,91 +62,104 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     /**
      * @dataProvider callFilterProvider
      *
-     * @param array<string, array<string, string>> $filter
+     * @param array<string, string> $query
      * @param list<string> $expectedLabels
      */
-    public function testCallsByFilter(array $filter, array $expectedLabels): void
+    public function testCallsByFilter(array $query, array $expectedLabels): void
     {
         $this->insertCalls();
 
-        $list = $this->finder->findCalls(new ApiParams()->setFilter(self::resolveDatetimes($filter)));
+        $list = $this->finder->findCalls($this->createFilter(query: $query, filterClass: ApiLogCallFilter::class));
 
         self::assertSame($this->resolveIds($expectedLabels), $this->collectIds($list->getData()));
         self::assertFalse($list->isHasNextPage());
     }
 
     /**
-     * @return array<string, array{array<string, array<string, string>>, list<string>}>
+     * @return array<string, array{array<string, string>, list<string>}>
      */
     public static function callFilterProvider(): array
     {
         return [
             'no filter' => [[], ['e', 'd', 'c', 'b', 'a']],
-            'channel' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_CHANNEL => 'mcp']], ['e', 'd', 'c', 'b', 'a']],
-            'user' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_USER_ID => (string) self::USER_ONE]], ['c', 'a']],
-            'credential type' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_CREDENTIAL_TYPE => McpAuthMethod::OAuth->value]], ['c', 'b']],
-            'credential id' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_CREDENTIAL_ID => '20']], ['c', 'b']],
-            'credential name' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_CREDENTIAL_NAME => self::TOKEN_A]], ['a']],
-            'operation' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_OPERATION => self::TOOL_B]], ['b']],
-            'ip' => [[ApiParams::FILTER_EQ => [ApiLog::FIELD_IP => self::IP_ONE]], ['c', 'a']],
-            'outcomes' => [[ApiParams::FILTER_IN => [ApiLog::FIELD_OUTCOME => 'ok,error']], ['e', 'b', 'a']],
-            'events' => [[ApiParams::FILTER_IN => [ApiLog::FIELD_EVENT => ApiLogEvent::ToolCall->value]], ['b', 'a']],
-            'context ids' => [[ApiParams::FILTER_IN => [ApiLog::FIELD_CONTEXT_ID => 'context-a,context-d']], ['d', 'a']],
-            'from' => [[ApiParams::FILTER_GTE => [ApiLog::FIELD_DATETIME => '-35 minutes']], ['e', 'd', 'c']],
-            'until' => [[ApiParams::FILTER_LTE => [ApiLog::FIELD_DATETIME => '-35 minutes']], ['b', 'a']],
-            'from older than the retention' => [[ApiParams::FILTER_GTE => [ApiLog::FIELD_DATETIME => '-40 days']], ['e', 'd', 'c', 'b', 'a']],
+            'channel' => [['channel' => 'mcp'], ['e', 'd', 'c', 'b', 'a']],
+            'user' => [['userId' => (string) self::USER_ONE], ['c', 'a']],
+            'credential type' => [['credentialType' => McpAuthMethod::OAuth->value], ['c', 'b']],
+            'credential id' => [['credentialId' => '20'], ['c', 'b']],
+            'credential name' => [['credentialName' => self::TOKEN_A], ['a']],
+            'operation' => [['operation' => self::TOOL_B], ['b']],
+            'ip' => [['ip' => self::IP_ONE], ['c', 'a']],
+            'outcomes' => [['outcomes' => 'ok,error'], ['e', 'b', 'a']],
+            'events' => [['events' => ApiLogEvent::ToolCall->value], ['b', 'a']],
+            'context ids' => [['contextIds' => 'context-a,context-d'], ['d', 'a']],
+            'from' => [['from' => '-35 minutes'], ['e', 'd', 'c']],
+            'to' => [['to' => '-35 minutes'], ['b', 'a']],
+            'from and to' => [['from' => '-45 minutes', 'to' => '-25 minutes'], ['c', 'b']],
+            'from older than the retention' => [['from' => '-40 days'], ['e', 'd', 'c', 'b', 'a']],
+            'to in the future' => [['to' => '+1 hour'], ['f', 'e', 'd', 'c', 'b', 'a']],
         ];
     }
 
-    public function testLimitAndNextPage(): void
+    public function testLimitOffsetAndNextPage(): void
+    {
+        $this->insertCalls();
+        $filter = new ApiLogCallFilter();
+        $filter->limit = 2;
+
+        $firstPage = $this->finder->findCalls($filter);
+        $filter->offset = 2;
+        $secondPage = $this->finder->findCalls($filter);
+        $filter->offset = 4;
+        $lastPage = $this->finder->findCalls($filter);
+
+        self::assertSame($this->resolveIds(['e', 'd']), $this->collectIds($firstPage->getData()));
+        self::assertTrue($firstPage->isHasNextPage());
+        self::assertSame($this->resolveIds(['c', 'b']), $this->collectIds($secondPage->getData()));
+        self::assertTrue($secondPage->isHasNextPage());
+        self::assertSame($this->resolveIds(['a']), $this->collectIds($lastPage->getData()));
+        self::assertFalse($lastPage->isHasNextPage());
+    }
+
+    public function testInvalidFilterIsRejected(): void
+    {
+        $callFilter = new ApiLogCallFilter();
+        $callFilter->limit = ApiLogFinder::LIMIT_MAX + 1;
+        $myCallFilter = new ApiLogMyCallFilter();
+        $myCallFilter->offset = -1;
+        $authFailureFilter = new ApiLogAuthFailureFilter();
+        $authFailureFilter->limit = ApiLogFinder::LIMIT_MIN - 1;
+
+        foreach ([
+            fn (): mixed => $this->finder->findCalls($callFilter),
+            fn (): mixed => $this->finder->findCallsByUser(filter: $myCallFilter, userId: self::USER_ONE),
+            fn (): mixed => $this->finder->findAuthFailureIpGroups($authFailureFilter),
+        ] as $find) {
+            try {
+                $find();
+                self::fail('The finder accepted an invalid filter.');
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testCallsOfAUserAreOnlyHis(): void
     {
         $this->insertCalls();
 
-        $list = $this->finder->findCalls(new ApiParams()->setLimit(2)->setOrder([ApiLog::FIELD_ID => 'desc']));
-
-        self::assertSame($this->resolveIds(['e', 'd']), $this->collectIds($list->getData()));
-        self::assertTrue($list->isHasNextPage());
-    }
-
-    /**
-     * @dataProvider invalidParamsProvider
-     */
-    public function testInvalidParamsAreRefused(ApiParams $apiParams): void
-    {
-        $this->expectException(BadRequestHttpException::class);
-
-        $this->finder->findCalls($apiParams);
-    }
-
-    /**
-     * @return array<string, array{ApiParams}>
-     */
-    public static function invalidParamsProvider(): array
-    {
-        return [
-            'unknown field' => [new ApiParams()->setFilter([ApiParams::FILTER_EQ => ['unknown' => '1']])],
-            'variant not allowed' => [new ApiParams()->setFilter([ApiParams::FILTER_CONTAINS => [ApiLog::FIELD_OPERATION => 'tool']])],
-            'order by datetime' => [new ApiParams()->setOrder([ApiLog::FIELD_DATETIME => 'desc'])],
-            'invalid date' => [new ApiParams()->setFilter([ApiParams::FILTER_GTE => [ApiLog::FIELD_DATETIME => 'yesterday-ish']])],
-            'invalid enum value' => [new ApiParams()->setFilter([ApiParams::FILTER_IN => [ApiLog::FIELD_OUTCOME => 'nonsense']])],
-            'too many context ids' => [new ApiParams()->setFilter([ApiParams::FILTER_IN => [ApiLog::FIELD_CONTEXT_ID => implode(',', range(1, 51))]])],
-            'limit 0' => [new ApiParams()->setLimit(0)],
-            'limit 101' => [new ApiParams()->setLimit(101)],
-        ];
-    }
-
-    public function testCallsOfAUserAreOnlyHisAndRefuseTheUserFilter(): void
-    {
-        $this->insertCalls();
-
-        $list = $this->finder->findCallsByUser(new ApiParams(), self::USER_TWO);
-
-        self::assertSame($this->resolveIds(['e', 'b']), $this->collectIds($list->getData()));
-        $this->expectException(BadRequestHttpException::class);
-        $this->finder->findCallsByUser(
-            new ApiParams()->setFilter([ApiParams::FILTER_EQ => [ApiLog::FIELD_USER_ID => (string) self::USER_ONE]]),
+        $all = $this->finder->findCallsByUser(new ApiLogMyCallFilter(), self::USER_TWO);
+        $withUserInQuery = $this->finder->findCallsByUser(
+            $this->createFilter(query: ['userId' => (string) self::USER_ONE], filterClass: ApiLogMyCallFilter::class),
             self::USER_TWO,
         );
+        $byOperation = $this->finder->findCallsByUser(
+            $this->createFilter(query: ['operation' => self::TOOL_B], filterClass: ApiLogMyCallFilter::class),
+            self::USER_TWO,
+        );
+
+        self::assertSame($this->resolveIds(['e', 'b']), $this->collectIds($all->getData()));
+        self::assertSame($this->resolveIds(['e', 'b']), $this->collectIds($withUserInQuery->getData()));
+        self::assertSame($this->resolveIds(['b']), $this->collectIds($byOperation->getData()));
     }
 
     public function testAuthFailuresAreGroupedByIp(): void
@@ -157,9 +174,11 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             $this->createAuthFailure(datetime: $now->modify('-1 minute'), ip: self::IP_TWO, reason: self::UNKNOWN_TOKEN, userAgent: 'curl/8'),
             $this->createAuthFailure(datetime: $now->modify('-2 minutes'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: 'curl/8'),
             $this->createCall(datetime: $now->modify('-3 minutes'), ip: self::IP_THREE),
+            $this->createAuthFailure(datetime: $now->modify('-32 days'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: 'curl/8'),
+            $this->createAuthFailure(datetime: $now->modify('+30 minutes'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: 'curl/8'),
         );
 
-        $groups = $this->finder->findAuthFailureIpGroups(new ApiParams())->getData();
+        $groups = $this->finder->findAuthFailureIpGroups(new ApiLogAuthFailureFilter())->getData();
 
         self::assertSame(
             [[self::IP_TWO, 3], [self::IP_ONE, 3], [self::IP_THREE, 1]],
@@ -171,12 +190,25 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         );
         self::assertSame([['curl/8', 2], ['python/3', 1]], self::toPairs($groups[1]->userAgents));
 
-        $filtered = $this->finder->findAuthFailureIpGroups(
-            new ApiParams()->setFilter([ApiParams::FILTER_IN => [ApiLog::FIELD_FAILURE_REASON => self::REVOKED_TOKEN]]),
-        )->getData();
+        $byReason = new ApiLogAuthFailureFilter();
+        $byReason->failureReasons = [self::REVOKED_TOKEN];
         self::assertSame(
             [[self::IP_THREE, 1], [self::IP_ONE, 1]],
-            array_map(static fn (ApiLogAuthFailureIpGroup $group): array => [$group->ip, $group->count], $filtered),
+            array_map(static fn (ApiLogAuthFailureIpGroup $group): array => [$group->ip, $group->count], $this->finder->findAuthFailureIpGroups($byReason)->getData()),
+        );
+
+        $byFrom = new ApiLogAuthFailureFilter();
+        $byFrom->from = $now->modify('-5 minutes');
+        self::assertSame(
+            [[self::IP_TWO, 1], [self::IP_THREE, 1]],
+            array_map(static fn (ApiLogAuthFailureIpGroup $group): array => [$group->ip, $group->count], $this->finder->findAuthFailureIpGroups($byFrom)->getData()),
+        );
+
+        $byTo = new ApiLogAuthFailureFilter();
+        $byTo->to = $now->modify('-15 minutes');
+        self::assertSame(
+            [[self::IP_ONE, 2]],
+            array_map(static fn (ApiLogAuthFailureIpGroup $group): array => [$group->ip, $group->count], $this->finder->findAuthFailureIpGroups($byTo)->getData()),
         );
     }
 
@@ -194,7 +226,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         }
         $this->insertApiLogs(...$apiLogs);
 
-        $group = $this->finder->findAuthFailureIpGroups(new ApiParams())->getData()[0];
+        $group = $this->finder->findAuthFailureIpGroups(new ApiLogAuthFailureFilter())->getData()[0];
 
         self::assertSame(ApiLogAuthFailureIpGroup::USER_AGENTS_MAX + 2, $group->count);
         self::assertSame([[self::UNKNOWN_TOKEN, ApiLogAuthFailureIpGroup::USER_AGENTS_MAX + 2]], self::toPairs($group->reasons));
@@ -287,9 +319,10 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: 'curl/8', contextId: 'context-d');
         $e = $this->createApiLog(datetime: $now->modify('-10 minutes'), event: ApiLogEvent::Connection, userId: self::USER_TWO, connection: $tokenC);
         $e->operation = 'created';
+        $f = $this->createCall(datetime: $now->modify('+30 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
         $old = $this->createCall(datetime: $now->modify('-32 days'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
-        $this->insertApiLogs($a, $b, $c, $d, $e, $old);
-        $this->idsByLabel = ['a' => $a->id, 'b' => $b->id, 'c' => $c->id, 'd' => $d->id, 'e' => $e->id];
+        $this->insertApiLogs($a, $b, $c, $d, $e, $f, $old);
+        $this->idsByLabel = ['a' => $a->id, 'b' => $b->id, 'c' => $c->id, 'd' => $d->id, 'e' => $e->id, 'f' => $f->id];
     }
 
     private function createCall(
@@ -357,18 +390,22 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     }
 
     /**
-     * @param array<string, array<string, string>> $filter
+     * @template T of object
      *
-     * @return array<string, array<string, string>>
+     * @param array<string, string> $query
+     * @param class-string<T> $filterClass
+     *
+     * @return T
      */
-    private static function resolveDatetimes(array $filter): array
+    private function createFilter(array $query, string $filterClass): object
     {
-        foreach ([ApiParams::FILTER_GTE, ApiParams::FILTER_LTE] as $variant) {
-            $modifier = $filter[$variant][ApiLog::FIELD_DATETIME] ?? null;
-            if (is_string($modifier)) {
-                $filter[$variant][ApiLog::FIELD_DATETIME] = new DateTimeImmutable($modifier)->format(self::DATETIME_FORMAT);
+        foreach (self::QUERY_DATETIME_FIELDS as $field) {
+            if (isset($query[$field])) {
+                $query[$field] = new DateTimeImmutable($query[$field], new DateTimeZone('UTC'))->format(self::QUERY_DATETIME_FORMAT);
             }
         }
+        $filter = self::getContainer()->get(Serializer::class)->fromArray($query, $filterClass);
+        self::assertInstanceOf($filterClass, $filter);
 
         return $filter;
     }

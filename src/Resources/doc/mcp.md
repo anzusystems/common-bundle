@@ -910,7 +910,7 @@ summary and its recompute built on this collection are described in [API usage s
 |---|---|---|
 | `toolCall` | this bundle | `McpToolReferenceHandler`, `StrictToolArgumentsRequestHandler` |
 | `confirmation` | this bundle | the round of a write that only asks for confirmation |
-| `authFailure` | this bundle and the auth bundle | `ApiLogAuthFailureListener` on `LoginFailureEvent`, `ApiLogCollector::recordAuthFailure()` |
+| `authFailure` | the auth bundle | `ApiLogCollector::recordAuthFailure()` |
 | `accessDenied`, `rateLimited` | this bundle | `McpRejectedRequestListener` on `kernel.response`, a 403 or a 429 of the MCP route |
 | `connection` | the auth bundle | `ApiLogCollector::recordConnectionEvent()` after a connection is created or revoked |
 
@@ -978,16 +978,26 @@ For other bundles:
 * `ApiLogCollector::recordAuthFailure(ApiLogAuthFailure)` and `recordConnectionEvent(McpConnection, int $userId,
   ApiLogConnectionOperation, ?array $params = null)`. The collector is a service whenever the bundle is loaded, also with
   `logs` or `api_log` disabled; then it sends nothing.
-* An authenticator rejects with an `AuthenticationException` that implements `ApiLogAuthFailureExceptionInterface`;
-  `getApiLogAuthFailure()` returns the record, or `null` when its own write limit is exhausted.
+* An authenticator calls `recordAuthFailure()` from its `onAuthenticationFailure()` when its own write limit accepts the
+  record; this bundle does not listen to `LoginFailureEvent`.
 * `AuditLogResourceHelper::excludeContentFromLogs()` keeps a request body with a secret out of the app and audit logs.
 
-`ApiLogFinder` reads the collection for an admin API: `findCalls()` and `findCallsByUser()` (newest first,
-`ApiInfiniteResponseList<ApiLog>`), `findAuthFailureIpGroups()` (`ApiLogAuthFailureIpGroup`, by count) and
-`findHourlyGroups()` for the summary. `ApiLogFilterFactory` reads `ApiParams`: `filter_eq` of `channel`, `userId`,
-`credential.type`, `credential.id`, `credential.name`, `operation` and `ip`, `filter_in` of `outcome`, `event` and
-`contextId` (50 values at most), `filter_gte` and `filter_lte` of `datetime`, `order[_id]=desc`, `limit` 1–100; anything
-else is a 400. The window starts at most `ApiLog::RETENTION_DAYS` back, the channel defaults to `mcp`.
+`ApiLogFinder` reads the collection for an admin API: `findCalls(ApiLogCallFilter)` and
+`findCallsByUser(ApiLogMyCallFilter, int $userId)` (newest first, `ApiInfiniteResponseList<ApiLog>`),
+`findAuthFailureIpGroups(ApiLogAuthFailureFilter)` (`ApiLogAuthFailureIpGroup`, by count) and `findHourlyGroups()` for the
+summary. The filters in `Log\Model\Filter` are request DTOs a controller takes with `#[SerializeParam]` from the query:
+
+* `ApiLogCallFilter` and `ApiLogMyCallFilter` (`AbstractApiLogCallFilter`): `channel`, `from`, `to`, `credentialType`,
+  `credentialId`, `credentialName`, `operation`, `ip`, `outcomes`, `events`, `contextIds` (50 values at most), `limit`
+  and `offset`; `ApiLogCallFilter` also `userId`. `findCallsByUser()` always takes the user from its argument.
+* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`.
+
+A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take
+`outcomes[]=ok&outcomes[]=error`, `contextIds` and `failureReasons` only the commas. An unknown enum value or date fails
+the deserialization with a 422. `limit` (1–100, 20 by default), `offset` (at least 0) and the 50 `contextIds` are
+`#[Assert]` constraints: the controller validates the filter, and a value out of range is a 422 too. An unknown parameter
+is ignored and the order is fixed. The window starts at `from`, at most `ApiLog::RETENTION_DAYS` back, and ends at `to`
+or now; the channel defaults to `mcp`.
 
 Deployment: deploy the release with `enabled: false` first, so every worker knows `ApiLogMessage`, then turn it on.
 Before a revert set `enabled: false`, deploy and wait until the log transport is empty; an older worker cannot decode

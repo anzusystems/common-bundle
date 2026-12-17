@@ -13,13 +13,14 @@ use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogSubject;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
+use AnzuSystems\CommonBundle\Log\Model\Filter\AbstractApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogAuthFailureFilter;
-use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
+use BackedEnum;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -107,20 +108,26 @@ final readonly class ApiLogRepository
     /**
      * @return Collection<int, ApiLog> limit + 1 records, newest first
      */
-    public function findAllByCallFilter(ApiLogCallFilter $filter): Collection
-    {
+    public function findAllByCallFilter(
+        AbstractApiLogCallFilter $filter,
+        ?int $userId,
+        DateTimeImmutable $from,
+        DateTimeImmutable $until,
+    ): Collection {
         $query = [
-            ApiLog::FIELD_CHANNEL => $filter->channel->value,
-            ...$this->createWindowMatch(from: $filter->from, until: $filter->until, untilOperator: '$lte'),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_USER_ID, value: $filter->userId),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_CREDENTIAL_TYPE, value: $filter->credentialType?->value),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_CREDENTIAL_ID, value: $filter->credentialId),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_CREDENTIAL_NAME, value: $filter->credentialName),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_OPERATION, value: $filter->operation),
-            ...$this->createEqualMatch(field: ApiLog::FIELD_IP, value: $filter->ip),
-            ...$this->createInMatch(field: ApiLog::FIELD_OUTCOME, values: array_map(static fn (ApiLogOutcome $outcome): string => $outcome->value, $filter->outcomes)),
-            ...$this->createInMatch(field: ApiLog::FIELD_EVENT, values: array_map(static fn (ApiLogEvent $event): string => $event->value, $filter->events)),
-            ...$this->createInMatch(field: ApiLog::FIELD_CONTEXT_ID, values: $filter->contextIds),
+            ...$this->createWindowMatch(from: $from, until: $until, untilOperator: '$lte'),
+            ...$this->createMatch([
+                ApiLog::FIELD_CHANNEL => $filter->channel,
+                ApiLog::FIELD_USER_ID => $userId,
+                ApiLog::FIELD_CREDENTIAL_TYPE => $filter->credentialType,
+                ApiLog::FIELD_CREDENTIAL_ID => $filter->credentialId,
+                ApiLog::FIELD_CREDENTIAL_NAME => $filter->credentialName,
+                ApiLog::FIELD_OPERATION => $filter->operation,
+                ApiLog::FIELD_IP => $filter->ip,
+                ApiLog::FIELD_OUTCOME => $filter->outcomes,
+                ApiLog::FIELD_EVENT => $filter->events,
+                ApiLog::FIELD_CONTEXT_ID => $filter->contextIds,
+            ]),
         ];
         $documents = $this->apiLogCollection->find($query, [
             'sort' => [MongoHelper::FIELD_ID => MongoHelper::SORT_DESC],
@@ -136,13 +143,18 @@ final readonly class ApiLogRepository
     /**
      * @return Collection<int, ApiLogAuthFailureIpGroup> limit + 1 groups
      */
-    public function findAllAuthFailureIpGroupsByFilter(ApiLogAuthFailureFilter $filter): Collection
-    {
+    public function findAllAuthFailureIpGroupsByFilter(
+        ApiLogAuthFailureFilter $filter,
+        DateTimeImmutable $from,
+        DateTimeImmutable $until,
+    ): Collection {
         $match = [
-            ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value,
-            ApiLog::FIELD_CHANNEL => $filter->channel->value,
-            ...$this->createWindowMatch(from: $filter->from, until: $filter->until, untilOperator: '$lte'),
-            ...$this->createInMatch(field: ApiLog::FIELD_FAILURE_REASON, values: $filter->failureReasons),
+            ...$this->createWindowMatch(from: $from, until: $until, untilOperator: '$lte'),
+            ...$this->createMatch([
+                ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure,
+                ApiLog::FIELD_CHANNEL => $filter->channel,
+                ApiLog::FIELD_FAILURE_REASON => $filter->failureReasons,
+            ]),
         ];
         $results = $this->aggregate(pipeline: [
             ['$match' => [...$match, ApiLog::FIELD_IP => ['$ne' => null]]],
@@ -570,29 +582,17 @@ final readonly class ApiLogRepository
     }
 
     /**
-     * @return array<string, int|string>
-     */
-    private function createEqualMatch(string $field, int|string|null $value): array
-    {
-        if (null === $value) {
-            return [];
-        }
-
-        return [$field => $value];
-    }
-
-    /**
-     * @param list<string> $values
+     * The driver encodes a backed enum as its value.
      *
-     * @return array<string, array{'$in': list<string>}>
+     * @param array<string, BackedEnum|list<BackedEnum|string>|int|string|null> $conditions
+     *
+     * @return array<string, mixed>
      */
-    private function createInMatch(string $field, array $values): array
+    private function createMatch(array $conditions): array
     {
-        if (empty($values)) {
-            return [];
-        }
+        $match = array_filter($conditions, static fn (mixed $value): bool => null !== $value && [] !== $value);
 
-        return [$field => ['$in' => $values]];
+        return array_map(static fn (mixed $value): mixed => is_array($value) ? ['$in' => $value] : $value, $match);
     }
 
     /**

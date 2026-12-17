@@ -81,30 +81,31 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
 ```
 
 * Without options: the hours from the start of the hour two hours ago to the end of the current hour. The hours whose
-  summary changed are replaced in one transaction; an hour without a change stays. Then the command dispatches
-  `ApiUsageHoursProcessedEvent`.
+  summary changed are replaced in one transaction; an hour without a change stays. Then the command passes the window
+  to the anomaly detector.
 * `--yesterday`: the whole previous UTC day, hour by hour. After it the command deletes, in batches, the rows older than
   the start of the UTC day `today − usage_hourly_retention_days`; without that option it deletes nothing.
 * `--from` and `--to`: whole UTC days, both included, at most `ApiLog::RETENTION_DAYS` back. Use it to fill the summary
-  after `api_log.enabled` was turned on. It does not delete and dispatches no event.
+  after `api_log.enabled` was turned on. It does not delete and does not call the detector.
 * `--yesterday` together with `--from` or `--to`, `--to` before `--from`, or a day older than 31 days is `INVALID`.
 
-Every run takes the `ResourceLocker` lock `api_usage_process` without waiting and renews it before each hour and after
-each batch of the cleanup. When another run holds it, the command logs a warning; without options it ends with
-`SUCCESS` (the next run comes in 10 minutes), with `--yesterday` or `--from`/`--to` with `FAILURE`, so a cron monitor
-shows the missed day.
+Every run takes the lock `api_usage_process` of `ApiUsageProcessLock` without waiting and renews it before each hour
+and after each batch of the cleanup. When another run holds it, the command logs a warning; without options it ends
+with `SUCCESS` (the next run comes in 10 minutes), with `--yesterday` or `--from`/`--to` with `FAILURE`, so a cron
+monitor shows the missed day.
 
 Add the command to `settings.unlocked_commands`: the lock of `CommandLockSubscriber` would otherwise share one lock
 between both cron lines and a manual run, and the second one would end with code 113 without a word. A suggested
 crontab runs the command every 10 minutes and once a day with `--yesterday` in a minute that is not a multiple of 10;
 both runs share the `api_usage_process` lock anyway.
 
-## Event
+## Anomaly detector
 
-`ApiUsageHoursProcessedEvent` comes after the recent hours were written and committed, still under the lock. It carries
-`from`, `until` and `groups`, the `ApiLogHourlyGroup` records of the window. An exception of a listener fails the
-command. A listener that runs long calls `ApiUsageProcessFacade::renewLock()` between its steps; `false` means another
-process took the lock over, and the listener stops.
+A service with the id `ApiUsageAnomalyDetectorInterface` gets `detect(ApiUsageProcessedHours)` after the recent hours
+were written and committed, still under the lock. `ApiUsageProcessedHours` carries `from`, `until` and `groups`, the
+`ApiLogHourlyGroup` records of the window in all channels. Without such a service the command only recomputes. An
+exception of the detector fails the command. A detector that runs long calls `ApiUsageProcessLock::renew()` between
+its steps; `false` means another process took the lock over, and the detector stops.
 
 ## Reading
 

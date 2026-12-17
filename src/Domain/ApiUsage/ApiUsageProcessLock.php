@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AnzuSystems\CommonBundle\Domain\ApiUsage;
+
+use AnzuSystems\CommonBundle\Exception\ResourceLockedException;
+use AnzuSystems\CommonBundle\Util\ResourceLocker;
+
+final readonly class ApiUsageProcessLock
+{
+    public const string LOCK_NAME = 'api_usage_process';
+    public const float LOCK_TTL_SECONDS = 600.0;
+
+    public function __construct(
+        private ResourceLocker $resourceLocker,
+    ) {
+    }
+
+    /**
+     * Takes the lock when this process does not hold it yet; false means another process holds it.
+     *
+     * @phpstan-impure
+     */
+    public function renew(): bool
+    {
+        try {
+            return $this->resourceLocker->lock(resource: self::LOCK_NAME, blocking: false, ttl: self::LOCK_TTL_SECONDS);
+        } catch (ResourceLockedException) {
+            return false;
+        }
+    }
+
+    public function release(): void
+    {
+        $this->resourceLocker->unLock(self::LOCK_NAME);
+    }
+}

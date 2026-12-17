@@ -6,11 +6,9 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
-use AnzuSystems\CommonBundle\Event\Listener\ApiLogAuthFailureListener;
 use AnzuSystems\CommonBundle\Event\Listener\ApiLogSendListener;
 use AnzuSystems\CommonBundle\Event\Subscriber\AuditLogSubscriber;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
-use AnzuSystems\CommonBundle\Log\Factory\ApiLogFilterFactory;
 use AnzuSystems\CommonBundle\Log\Factory\LogContextFactory;
 use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
 use AnzuSystems\CommonBundle\Log\LogFacade;
@@ -30,11 +28,11 @@ use AnzuSystems\CommonBundle\Monolog\ContextProcessor;
 use AnzuSystems\CommonBundle\Monolog\LogContextContentProcessor;
 use AnzuSystems\CommonBundle\Repository\Mongo\AbstractAnzuMongoRepository;
 use AnzuSystems\CommonBundle\Serializer\Service\BsonConverter;
+use AnzuSystems\CommonBundle\Validator\Validator;
 use AnzuSystems\SerializerBundle\Metadata\MetadataRegistry;
 use AnzuSystems\SerializerBundle\Serializer;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Security\Http\Event\LoginFailureEvent;
 
 return static function (ContainerConfigurator $configurator): void {
     $services = $configurator->services();
@@ -116,11 +114,6 @@ return static function (ContainerConfigurator $configurator): void {
         ->tag('kernel.event_listener', ['event' => KernelEvents::TERMINATE])
     ;
 
-    $services->set(ApiLogAuthFailureListener::class)
-        ->arg('$apiLogCollector', service(ApiLogCollector::class))
-        ->tag('kernel.event_listener', ['event' => LoginFailureEvent::class])
-    ;
-
     $services->set(ApiLogMessageHandler::class)
         ->arg('$apiLogCollection', service('anzu_mongo_api_log_collection'))
         ->tag('messenger.message_handler', ['handler' => ApiLogMessage::class])
@@ -131,11 +124,9 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$queryMaxTimeMs', param('anzu_systems_common.mongo_query_max_time_ms'))
     ;
 
-    $services->set(ApiLogFilterFactory::class);
-
     $services->set(ApiLogFinder::class)
         ->arg('$apiLogRepository', service(ApiLogRepository::class))
-        ->arg('$apiLogFilterFactory', service(ApiLogFilterFactory::class))
+        ->arg('$validator', service(Validator::class))
     ;
 
     $services->set(UserAgentFamilyResolver::class);
