@@ -53,13 +53,11 @@ final readonly class McpRejectedRequestListener
         if (false === $this->apiLogRecordLimiter->isAccepted($limiterKey)) {
             return;
         }
-        $connection = $this->connectionProvider?->provideConnection();
-        if ($apiLogEvent->is(ApiLogEvent::AccessDenied)) {
-            $this->apiLogCollector->recordAccessDenied($userId, $connection);
-
-            return;
-        }
-        $this->apiLogCollector->recordRateLimited($userId, $connection);
+        $this->apiLogCollector->recordRejected(
+            event: $apiLogEvent,
+            userId: $userId,
+            connection: $this->connectionProvider?->provideConnection(),
+        );
     }
 
     private function resolveUserId(): ?int

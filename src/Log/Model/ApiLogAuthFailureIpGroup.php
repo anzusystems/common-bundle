@@ -22,15 +22,7 @@ final readonly class ApiLogAuthFailureIpGroup
         public int $count,
         public DateTimeImmutable $lastAt,
         public array $reasons,
-        public array $userAgents = [],
+        public array $userAgents,
     ) {
-    }
-
-    /**
-     * @param list<ApiLogValueCount> $userAgents
-     */
-    public function withUserAgents(array $userAgents): self
-    {
-        return clone($this, ['userAgents' => $userAgents]);
     }
 }

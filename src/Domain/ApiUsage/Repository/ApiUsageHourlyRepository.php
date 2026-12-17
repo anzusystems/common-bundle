@@ -47,6 +47,18 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string DAY_EPOCH = '1970-01-01';
     private const string TIMEZONE_UTC = 'UTC';
     private const string BREAKDOWN_ITEM_VALUE_TYPE = 'VARCHAR(' . ApiLog::USER_AGENT_MAX_LENGTH . ')';
+    private const string BREAKDOWN_VALUES_SQL = <<<'SQL'
+            SELECT {credentialType} AS {resultCredentialType}, {credentialId} AS {resultCredentialId}, jt.{resultItemValue},
+                SUM(jt.item_count) AS total
+            FROM {table} h,
+                JSON_TABLE({breakdown}, '$.{breakdownField}[*]' COLUMNS (
+                    {resultItemValue} {itemValueType} PATH '$.value',
+                    item_count INT PATH '$.count'
+                )) jt
+            WHERE {channel} = :channel AND {hour} >= :from AND {hour} < :until AND ({credentials})
+            GROUP BY {credentialType}, {credentialId}, jt.{resultItemValue}
+            ORDER BY total DESC, jt.{resultItemValue}
+        SQL;
 
     private const string FIELD_ID = 'id';
     private const string FIELD_HOUR = 'hour';
@@ -57,8 +69,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string FIELD_CREDENTIAL_ID = 'credentialId';
     private const string FIELD_OPERATION = 'operation';
     private const string FIELD_CREDENTIAL_NAME = 'credentialName';
-    private const string FIELD_CREDENTIAL_CLIENT_ID = 'credentialClientId';
-    private const string FIELD_CLIENT_NAME = 'clientName';
     private const string FIELD_CALLS = 'calls';
     private const string FIELD_WRITES = 'writes';
     private const string FIELD_CONFIRMATIONS = 'confirmations';
@@ -67,39 +77,10 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string FIELD_LIMITED = 'limited';
     private const string FIELD_AUTH_FAILURES = 'authFailures';
     private const string FIELD_UNKNOWN_TOKEN_FAILURES = 'unknownTokenFailures';
-    private const string FIELD_DISTINCT_IPS = 'distinctIps';
     private const string FIELD_DURATION_MS_MAX = 'durationMsMax';
     private const string FIELD_DURATION_MS_SUM = 'durationMsSum';
-    private const string FIELD_RESPONSE_BYTES_SUM = 'responseBytesSum';
     private const string FIELD_BREAKDOWN = 'breakdown';
     private const string FIELD_LAST_SEEN_AT = 'lastSeenAt';
-
-    private const array INSERT_FIELD_TYPES = [
-        self::FIELD_HOUR => Types::DATETIME_IMMUTABLE,
-        self::FIELD_CHANNEL => Types::STRING,
-        self::FIELD_SUBJECT_TYPE => Types::STRING,
-        self::FIELD_SUBJECT_ID => Types::INTEGER,
-        self::FIELD_CREDENTIAL_TYPE => Types::STRING,
-        self::FIELD_CREDENTIAL_ID => Types::INTEGER,
-        self::FIELD_OPERATION => Types::STRING,
-        self::FIELD_CREDENTIAL_NAME => Types::STRING,
-        self::FIELD_CREDENTIAL_CLIENT_ID => Types::STRING,
-        self::FIELD_CLIENT_NAME => Types::STRING,
-        self::FIELD_CALLS => Types::INTEGER,
-        self::FIELD_WRITES => Types::INTEGER,
-        self::FIELD_CONFIRMATIONS => Types::INTEGER,
-        self::FIELD_ERRORS => Types::INTEGER,
-        self::FIELD_DENIED => Types::INTEGER,
-        self::FIELD_LIMITED => Types::INTEGER,
-        self::FIELD_AUTH_FAILURES => Types::INTEGER,
-        self::FIELD_UNKNOWN_TOKEN_FAILURES => Types::INTEGER,
-        self::FIELD_DISTINCT_IPS => Types::INTEGER,
-        self::FIELD_DURATION_MS_MAX => Types::INTEGER,
-        self::FIELD_DURATION_MS_SUM => Types::BIGINT,
-        self::FIELD_RESPONSE_BYTES_SUM => Types::BIGINT,
-        self::FIELD_BREAKDOWN => Types::JSON,
-        self::FIELD_LAST_SEEN_AT => Types::DATETIME_IMMUTABLE,
-    ];
 
     private const string RESULT_HOUR = 'hourValue';
     private const string RESULT_ROWS = 'rowCount';
@@ -156,10 +137,9 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     public function insertAll(Collection $rows): int
     {
         $metadata = $this->getClassMetadata();
-        $columns = array_map(
-            static fn (string $field): string => $metadata->getColumnName($field),
-            array_keys(self::INSERT_FIELD_TYPES),
-        );
+        $fields = array_diff($metadata->getFieldNames(), $metadata->getIdentifierFieldNames()) |> array_values(...);
+        $columns = array_map($metadata->getColumnName(...), $fields);
+        $fieldTypes = array_map(static fn (string $field): string => $metadata->getFieldMapping($field)->type, $fields);
         $rowPlaceholders = sprintf('(%s)', implode(', ', array_fill(start_index: 0, count: count($columns), value: '?')));
         $connection = $this->getEntityManager()->getConnection();
         $inserted = 0;
@@ -167,8 +147,10 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             $params = [];
             $types = [];
             foreach ($batch as $row) {
-                array_push($params, ...array_values($this->createInsertValues($row)));
-                array_push($types, ...array_values(self::INSERT_FIELD_TYPES));
+                foreach ($fields as $field) {
+                    $params[] = $metadata->getFieldValue($row, $field);
+                }
+                array_push($types, ...$fieldTypes);
             }
             $inserted += (int) $connection->executeStatement(
                 sql: sprintf(
@@ -498,22 +480,9 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->getQuery()
             ->getArrayResult();
 
-        $rows = new ArrayCollection(array_map(
-            fn (array $result): ApiUsageConnectionRow => new ApiUsageConnectionRow(
-                credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
-                credentialId: (int) $result[self::RESULT_CREDENTIAL_ID],
-                credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
-                userId: $this->readNullableInt($result[self::RESULT_USER_ID]),
-                calls: (int) $result[self::RESULT_CALLS],
-                errors: (int) $result[self::RESULT_ERRORS],
-                countries: [],
-                lastUsedAt: $this->createNullableDatetime($result[self::RESULT_LAST_USED_AT]),
-            ),
-            $results,
-        ));
         $credentialIdsByType = [];
-        foreach ($rows as $row) {
-            $credentialIdsByType[$row->credentialType->value][] = $row->credentialId;
+        foreach ($results as $result) {
+            $credentialIdsByType[$this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE])->value][] = (int) $result[self::RESULT_CREDENTIAL_ID];
         }
         $countries = $this->findBreakdownValuesByCredentialIds(
             channel: $filter->channel,
@@ -523,16 +492,26 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             field: ApiUsageBreakdown::FIELD_COUNTRIES,
         );
 
-        return $rows->map(
-            static fn (ApiUsageConnectionRow $row): ApiUsageConnectionRow => $row->withCountries(
-                array_filter(
-                    $countries[ApiLogCredential::createKey(type: $row->credentialType, id: $row->credentialId)] ?? [],
-                    is_string(...),
-                )
-                    |> array_values(...)
-                    |> (static fn (array $values): array => array_slice(array: $values, offset: 0, length: ApiUsageBreakdown::COUNTRIES_MAX)),
-            ),
-        );
+        return new ArrayCollection(array_map(
+            function (array $result) use ($countries): ApiUsageConnectionRow {
+                $credentialType = $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]);
+                $credentialId = (int) $result[self::RESULT_CREDENTIAL_ID];
+
+                return new ApiUsageConnectionRow(
+                    credentialType: $credentialType,
+                    credentialId: $credentialId,
+                    credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
+                    userId: $this->readNullableInt($result[self::RESULT_USER_ID]),
+                    calls: (int) $result[self::RESULT_CALLS],
+                    errors: (int) $result[self::RESULT_ERRORS],
+                    countries: array_filter($countries[ApiLogCredential::createKey(type: $credentialType, id: $credentialId)] ?? [], is_string(...))
+                        |> array_values(...)
+                        |> (static fn (array $values): array => array_slice(array: $values, offset: 0, length: ApiUsageBreakdown::COUNTRIES_MAX)),
+                    lastUsedAt: $this->createNullableDatetime($result[self::RESULT_LAST_USED_AT]),
+                );
+            },
+            $results,
+        ));
     }
 
     /**
@@ -566,7 +545,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->addGroupBy($this->field(self::FIELD_HOUR))
             ->having(sprintf('SUM(%s) > 0 OR SUM(%s) > 0', $this->field(self::FIELD_CALLS), $this->field(self::FIELD_LIMITED)))
             ->orderBy(self::RESULT_HOUR, Order::Ascending->value);
-        $queryBuilder->andWhere($this->addCredentialsCondition(queryBuilder: $queryBuilder, credentials: $credentials));
+        $queryBuilder->andWhere($this->addCredentialTypeCondition(
+            queryBuilder: $queryBuilder,
+            valueField: self::FIELD_CREDENTIAL_ID,
+            valuesByType: $this->groupCredentialIdsByType($credentials),
+        ));
         foreach ($operations as $index => $operation) {
             $queryBuilder
                 ->addSelect(sprintf(
@@ -617,7 +600,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->addSelect(sprintf('MIN(%s) AS %s', $this->field(self::FIELD_HOUR), self::RESULT_HOUR))
             ->groupBy($this->field(self::FIELD_CREDENTIAL_TYPE))
             ->addGroupBy($this->field(self::FIELD_CREDENTIAL_ID));
-        $queryBuilder->andWhere($this->addCredentialsCondition(queryBuilder: $queryBuilder, credentials: $credentials));
+        $queryBuilder->andWhere($this->addCredentialTypeCondition(
+            queryBuilder: $queryBuilder,
+            valueField: self::FIELD_CREDENTIAL_ID,
+            valuesByType: $this->groupCredentialIdsByType($credentials),
+        ));
         $firstHours = [];
         foreach ($queryBuilder->getQuery()->getArrayResult() as $result) {
             $key = ApiLogCredential::createKey(
@@ -746,28 +733,22 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             $params['ids' . $index] = $credentialIdsByType[$credentialType];
             $types['ids' . $index] = ArrayParameterType::INTEGER;
         }
-        $sql = sprintf(
-            "SELECT %1\$s AS %10\$s, %2\$s AS %11\$s, jt.%12\$s, SUM(jt.item_count) AS total
-            FROM %3\$s h,
-                JSON_TABLE(%4\$s, '$.%5\$s[*]' COLUMNS (
-                    %12\$s %6\$s PATH '$.value',
-                    item_count INT PATH '$.count'
-                )) jt
-            WHERE %7\$s = :channel AND %8\$s >= :from AND %8\$s < :until AND (%9\$s)
-            GROUP BY %1\$s, %2\$s, jt.%12\$s
-            ORDER BY total DESC, jt.%12\$s",
-            $column(self::FIELD_CREDENTIAL_TYPE),
-            $column(self::FIELD_CREDENTIAL_ID),
-            $metadata->getTableName(),
-            $column(self::FIELD_BREAKDOWN),
-            $field,
-            self::BREAKDOWN_ITEM_VALUE_TYPE,
-            $column(self::FIELD_CHANNEL),
-            $column(self::FIELD_HOUR),
-            implode(' OR ', $conditions),
-            self::NATIVE_CREDENTIAL_TYPE,
-            self::NATIVE_CREDENTIAL_ID,
-            self::NATIVE_ITEM_VALUE,
+        $sql = strtr(
+            self::BREAKDOWN_VALUES_SQL,
+            [
+                '{credentialType}' => $column(self::FIELD_CREDENTIAL_TYPE),
+                '{credentialId}' => $column(self::FIELD_CREDENTIAL_ID),
+                '{table}' => $metadata->getTableName(),
+                '{breakdown}' => $column(self::FIELD_BREAKDOWN),
+                '{breakdownField}' => $field,
+                '{itemValueType}' => self::BREAKDOWN_ITEM_VALUE_TYPE,
+                '{channel}' => $column(self::FIELD_CHANNEL),
+                '{hour}' => $column(self::FIELD_HOUR),
+                '{credentials}' => implode(' OR ', $conditions),
+                '{resultCredentialType}' => self::NATIVE_CREDENTIAL_TYPE,
+                '{resultCredentialId}' => self::NATIVE_CREDENTIAL_ID,
+                '{resultItemValue}' => self::NATIVE_ITEM_VALUE,
+            ],
         );
         $values = [];
         foreach ($this->getEntityManager()->getConnection()->executeQuery(sql: $sql, params: $params, types: $types)->iterateAssociative() as $result) {
@@ -779,39 +760,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         }
 
         return $values;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function createInsertValues(AbstractApiUsageHourly $row): array
-    {
-        return [
-            self::FIELD_HOUR => $row->getHour(),
-            self::FIELD_CHANNEL => $row->getChannel()->value,
-            self::FIELD_SUBJECT_TYPE => $row->getSubjectType()?->value,
-            self::FIELD_SUBJECT_ID => $row->getSubjectId(),
-            self::FIELD_CREDENTIAL_TYPE => $row->getCredentialType()?->value,
-            self::FIELD_CREDENTIAL_ID => $row->getCredentialId(),
-            self::FIELD_OPERATION => $row->getOperation(),
-            self::FIELD_CREDENTIAL_NAME => $row->getCredentialName(),
-            self::FIELD_CREDENTIAL_CLIENT_ID => $row->getCredentialClientId(),
-            self::FIELD_CLIENT_NAME => $row->getClientName(),
-            self::FIELD_CALLS => $row->getCalls(),
-            self::FIELD_WRITES => $row->getWrites(),
-            self::FIELD_CONFIRMATIONS => $row->getConfirmations(),
-            self::FIELD_ERRORS => $row->getErrors(),
-            self::FIELD_DENIED => $row->getDenied(),
-            self::FIELD_LIMITED => $row->getLimited(),
-            self::FIELD_AUTH_FAILURES => $row->getAuthFailures(),
-            self::FIELD_UNKNOWN_TOKEN_FAILURES => $row->getUnknownTokenFailures(),
-            self::FIELD_DISTINCT_IPS => $row->getDistinctIps(),
-            self::FIELD_DURATION_MS_MAX => $row->getDurationMsMax(),
-            self::FIELD_DURATION_MS_SUM => $row->getDurationMsSum(),
-            self::FIELD_RESPONSE_BYTES_SUM => $row->getResponseBytesSum(),
-            self::FIELD_BREAKDOWN => $row->getBreakdown(),
-            self::FIELD_LAST_SEEN_AT => $row->getLastSeenAt(),
-        ];
     }
 
     private function field(string $field): string
@@ -941,42 +889,31 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
                 ? $series->credentialName
                 : $series->credentialId;
         }
-        $field = $seriesBy->is(ApiUsageSeriesBy::Client) ? self::FIELD_CREDENTIAL_NAME : self::FIELD_CREDENTIAL_ID;
-        $conditions = [];
-        foreach (array_keys($valuesByType) as $index => $credentialType) {
-            $conditions[] = sprintf(
-                '(%1$s = :keyType%2$d AND %3$s IN (:keyValues%2$d))',
-                $this->field(self::FIELD_CREDENTIAL_TYPE),
-                $index,
-                $this->field($field),
-            );
-            $queryBuilder
-                ->setParameter('keyType' . $index, $credentialType)
-                ->setParameter('keyValues' . $index, $valuesByType[$credentialType]);
-        }
-
-        return implode(' OR ', $conditions);
+        return $this->addCredentialTypeCondition(
+            queryBuilder: $queryBuilder,
+            valueField: $seriesBy->is(ApiUsageSeriesBy::Client) ? self::FIELD_CREDENTIAL_NAME : self::FIELD_CREDENTIAL_ID,
+            valuesByType: $valuesByType,
+        );
     }
 
     /**
-     * @param Collection<int, ApiLogCredential> $credentials
+     * @param array<string, list<int|string|null>> $valuesByType values of the field by the value of the credential type
      *
      * @return string the condition, its parameters are set on the query builder
      */
-    private function addCredentialsCondition(QueryBuilder $queryBuilder, Collection $credentials): string
+    private function addCredentialTypeCondition(QueryBuilder $queryBuilder, string $valueField, array $valuesByType): string
     {
-        $credentialIdsByType = $this->groupCredentialIdsByType($credentials);
         $conditions = [];
-        foreach (array_keys($credentialIdsByType) as $index => $credentialType) {
+        foreach (array_keys($valuesByType) as $index => $credentialType) {
             $conditions[] = sprintf(
-                '(%1$s = :credentialType%2$d AND %3$s IN (:credentialIds%2$d))',
+                '(%1$s = :credentialType%2$d AND %3$s IN (:credentialValues%2$d))',
                 $this->field(self::FIELD_CREDENTIAL_TYPE),
                 $index,
-                $this->field(self::FIELD_CREDENTIAL_ID),
+                $this->field($valueField),
             );
             $queryBuilder
                 ->setParameter('credentialType' . $index, $credentialType)
-                ->setParameter(key: 'credentialIds' . $index, value: $credentialIdsByType[$credentialType], type: ArrayParameterType::INTEGER);
+                ->setParameter('credentialValues' . $index, $valuesByType[$credentialType]);
         }
 
         return implode(' OR ', $conditions);

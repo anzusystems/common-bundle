@@ -60,7 +60,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
 
     public function testRecordOutsideARequestIsWrittenAtOnce(): void
     {
-        $this->collector->recordAccessDenied(userId: self::USER_ID, connection: null);
+        $this->collector->recordRejected(event: ApiLogEvent::AccessDenied, userId: self::USER_ID, connection: null);
 
         $documents = $this->findApiLogDocuments();
         self::assertCount(1, $documents);
@@ -91,7 +91,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         $request->headers->set('User-Agent', self::USER_AGENT);
         $this->requestStack->push($request);
 
-        $this->collector->recordRateLimited(userId: self::USER_ID, connection: null);
+        $this->collector->recordRejected(event: ApiLogEvent::RateLimited, userId: self::USER_ID, connection: null);
 
         self::assertSame([], $this->findApiLogDocuments());
         self::getContainer()->get('event_dispatcher')->dispatch(
@@ -262,9 +262,9 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         $collector = ApiLogCollectorFactory::create(transport: $transport, enabled: false, requestStack: $requestStack);
         $request = new Request();
 
-        $collector->recordAccessDenied(userId: self::USER_ID, connection: null);
+        $collector->recordRejected(event: ApiLogEvent::AccessDenied, userId: self::USER_ID, connection: null);
         $requestStack->push($request);
-        $collector->recordRateLimited(userId: self::USER_ID, connection: null);
+        $collector->recordRejected(event: ApiLogEvent::RateLimited, userId: self::USER_ID, connection: null);
         $collector->sendRecorded($request, new Response());
 
         self::assertSame([], $transport->getSent());
@@ -274,7 +274,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     {
         $request = new Request();
         $this->requestStack->push($request);
-        $this->collector->recordAccessDenied(userId: self::USER_ID, connection: null);
+        $this->collector->recordRejected(event: ApiLogEvent::AccessDenied, userId: self::USER_ID, connection: null);
 
         $this->collector->reset();
         $this->collector->sendRecorded($request, new Response());

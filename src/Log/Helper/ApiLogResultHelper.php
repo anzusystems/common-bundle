@@ -20,7 +20,7 @@ final class ApiLogResultHelper
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array<array-key, mixed> $data
      */
     public static function readString(array $data, string $key): ?string
     {
@@ -30,7 +30,7 @@ final class ApiLogResultHelper
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array<array-key, mixed> $data
      */
     public static function readInt(array $data, string $key): ?int
     {

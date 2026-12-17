@@ -18,6 +18,7 @@ use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
 use AnzuSystems\Contracts\AnzuApp;
 use DateTimeImmutable;
+use LogicException;
 use MongoDB\BSON\ObjectId;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -52,9 +53,6 @@ final class ApiLogCollector implements ResetInterface
         ?string $error,
         ?int $responseBytes,
     ): void {
-        if (false === $this->enabled) {
-            return;
-        }
         $apiLog = $this->createToolCallApiLog(toolCall: $toolCall, event: ApiLogEvent::ToolCall, outcome: $outcome);
         $apiLog->errorCode = $errorCode;
         $apiLog->error = $error;
@@ -64,9 +62,6 @@ final class ApiLogCollector implements ResetInterface
 
     public function recordConfirmation(ApiLogToolCall $toolCall): void
     {
-        if (false === $this->enabled) {
-            return;
-        }
         $this->record($this->createToolCallApiLog(
             toolCall: $toolCall,
             event: ApiLogEvent::Confirmation,
@@ -74,29 +69,16 @@ final class ApiLogCollector implements ResetInterface
         ));
     }
 
-    public function recordRateLimited(?int $userId, ?McpConnection $connection): void
+    public function recordRejected(ApiLogEvent $event, ?int $userId, ?McpConnection $connection): void
     {
-        if (false === $this->enabled) {
-            return;
-        }
         $this->record($this->createApiLog(
             channel: ApiLogChannel::Mcp,
-            event: ApiLogEvent::RateLimited,
-            outcome: ApiLogOutcome::Limited,
-            userId: $userId,
-            connection: $connection,
-        ));
-    }
-
-    public function recordAccessDenied(?int $userId, ?McpConnection $connection): void
-    {
-        if (false === $this->enabled) {
-            return;
-        }
-        $this->record($this->createApiLog(
-            channel: ApiLogChannel::Mcp,
-            event: ApiLogEvent::AccessDenied,
-            outcome: ApiLogOutcome::Denied,
+            event: $event,
+            outcome: match ($event) {
+                ApiLogEvent::RateLimited => ApiLogOutcome::Limited,
+                ApiLogEvent::AccessDenied => ApiLogOutcome::Denied,
+                default => throw new LogicException(sprintf('The API log event "%s" is not a rejection.', $event->value)),
+            },
             userId: $userId,
             connection: $connection,
         ));
@@ -104,9 +86,6 @@ final class ApiLogCollector implements ResetInterface
 
     public function recordAuthFailure(ApiLogAuthFailure $authFailure): void
     {
-        if (false === $this->enabled) {
-            return;
-        }
         $apiLog = $this->createApiLog(
             channel: $authFailure->channel,
             event: ApiLogEvent::AuthFailure,
@@ -128,9 +107,6 @@ final class ApiLogCollector implements ResetInterface
         ApiLogConnectionOperation $operation,
         ?array $params = null,
     ): void {
-        if (false === $this->enabled) {
-            return;
-        }
         $apiLog = $this->createApiLog(
             channel: ApiLogChannel::Mcp,
             event: ApiLogEvent::Connection,
@@ -209,6 +185,9 @@ final class ApiLogCollector implements ResetInterface
 
     private function record(ApiLog $apiLog): void
     {
+        if (false === $this->enabled) {
+            return;
+        }
         if (null === $this->requestStack->getMainRequest()) {
             $this->send($apiLog);
 

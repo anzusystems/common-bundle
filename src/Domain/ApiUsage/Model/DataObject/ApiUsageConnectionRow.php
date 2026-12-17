@@ -32,12 +32,4 @@ final readonly class ApiUsageConnectionRow
         public ?DateTimeImmutable $lastUsedAt,
     ) {
     }
-
-    /**
-     * @param list<string> $countries
-     */
-    public function withCountries(array $countries): self
-    {
-        return clone($this, ['countries' => $countries]);
-    }
 }

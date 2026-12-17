@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Log\Model;
 
 use AnzuSystems\CommonBundle\Helper\MongoHelper;
+use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
@@ -218,25 +219,25 @@ final class ApiLog
     private function fillFromDocument(array $document): self
     {
         $this->subject = $this->readSubject($document[self::FIELD_SUBJECT] ?? null);
-        $this->userId = $this->readInt($document, self::FIELD_USER_ID);
+        $this->userId = ApiLogResultHelper::readInt($document, self::FIELD_USER_ID);
         $this->credential = $this->readCredential($document[self::FIELD_CREDENTIAL] ?? null);
         $this->client = $this->readClient($document[self::FIELD_CLIENT] ?? null);
-        $this->operation = $this->readString($document, self::FIELD_OPERATION);
+        $this->operation = ApiLogResultHelper::readString($document, self::FIELD_OPERATION);
         $params = $document[self::FIELD_PARAMS] ?? null;
         $this->params = is_array($params) ? $params : null;
-        $this->httpStatus = $this->readInt($document, self::FIELD_HTTP_STATUS);
-        $this->errorCode = $this->readString($document, self::FIELD_ERROR_CODE);
-        $this->error = $this->readString($document, self::FIELD_ERROR);
-        $this->failureReason = $this->readString($document, self::FIELD_FAILURE_REASON);
-        $this->tokenKind = $this->readString($document, self::FIELD_TOKEN_KIND);
+        $this->httpStatus = ApiLogResultHelper::readInt($document, self::FIELD_HTTP_STATUS);
+        $this->errorCode = ApiLogResultHelper::readString($document, self::FIELD_ERROR_CODE);
+        $this->error = ApiLogResultHelper::readString($document, self::FIELD_ERROR);
+        $this->failureReason = ApiLogResultHelper::readString($document, self::FIELD_FAILURE_REASON);
+        $this->tokenKind = ApiLogResultHelper::readString($document, self::FIELD_TOKEN_KIND);
         $write = $document[self::FIELD_WRITE] ?? null;
         $this->write = is_bool($write) ? $write : null;
-        $this->durationMs = $this->readInt($document, self::FIELD_DURATION_MS);
-        $this->responseBytes = $this->readInt($document, self::FIELD_RESPONSE_BYTES);
-        $this->ip = $this->readString($document, self::FIELD_IP);
-        $this->country = $this->readString($document, self::FIELD_COUNTRY);
-        $this->asn = $this->readInt($document, self::FIELD_ASN);
-        $this->userAgent = $this->readString($document, self::FIELD_USER_AGENT);
+        $this->durationMs = ApiLogResultHelper::readInt($document, self::FIELD_DURATION_MS);
+        $this->responseBytes = ApiLogResultHelper::readInt($document, self::FIELD_RESPONSE_BYTES);
+        $this->ip = ApiLogResultHelper::readString($document, self::FIELD_IP);
+        $this->country = ApiLogResultHelper::readString($document, self::FIELD_COUNTRY);
+        $this->asn = ApiLogResultHelper::readInt($document, self::FIELD_ASN);
+        $this->userAgent = ApiLogResultHelper::readString($document, self::FIELD_USER_AGENT);
 
         return $this;
     }
@@ -263,7 +264,7 @@ final class ApiLog
             type: McpAuthMethod::from((string) $credential[self::KEY_TYPE]),
             id: (int) $credential[self::KEY_ID],
             name: (string) $credential[self::KEY_NAME],
-            clientId: $this->readString($credential, self::KEY_CLIENT_ID),
+            clientId: ApiLogResultHelper::readString($credential, self::KEY_CLIENT_ID),
         );
     }
 
@@ -275,28 +276,8 @@ final class ApiLog
 
         return ApiLogClient::create(
             name: (string) $client[self::KEY_NAME],
-            version: $this->readString($client, self::KEY_VERSION),
+            version: ApiLogResultHelper::readString($client, self::KEY_VERSION),
         );
-    }
-
-    /**
-     * @param array<array-key, mixed> $data
-     */
-    private function readString(array $data, string $key): ?string
-    {
-        $value = $data[$key] ?? null;
-
-        return is_string($value) ? $value : null;
-    }
-
-    /**
-     * @param array<array-key, mixed> $data
-     */
-    private function readInt(array $data, string $key): ?int
-    {
-        $value = $data[$key] ?? null;
-
-        return is_int($value) ? $value : null;
     }
 
     /**

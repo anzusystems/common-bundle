@@ -133,7 +133,6 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
                         $this->createEventCondition(ApiLogEvent::RateLimited),
                     )),
                     ApiLogHourlyGroupFactory::RESULT_AUTH_FAILURES => $countIf($this->createEventCondition(ApiLogEvent::AuthFailure)),
-                    ApiLogHourlyGroupFactory::RESULT_CONNECTION_EVENTS => $countIf($this->createEventCondition(ApiLogEvent::Connection)),
                     ApiLogHourlyGroupFactory::RESULT_DURATION_MS_SUM => Accumulator::sum($toolCallValue(ApiLog::FIELD_DURATION_MS)),
                     ApiLogHourlyGroupFactory::RESULT_DURATION_MS_MAX => Accumulator::max($toolCallValue(ApiLog::FIELD_DURATION_MS)),
                     ApiLogHourlyGroupFactory::RESULT_RESPONSE_BYTES_SUM => Accumulator::sum($toolCallValue(ApiLog::FIELD_RESPONSE_BYTES)),

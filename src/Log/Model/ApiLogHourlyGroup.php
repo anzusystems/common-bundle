@@ -40,7 +40,6 @@ final readonly class ApiLogHourlyGroup
         public int $denied,
         public int $limited,
         public int $authFailures,
-        public int $connectionEvents,
         public int $durationMsSum,
         public int $durationMsMax,
         public int $responseBytesSum,

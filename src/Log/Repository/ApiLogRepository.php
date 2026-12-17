@@ -147,7 +147,8 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
                 count: (int) $result[self::RESULT_COUNT],
                 lastAt: ApiLogResultHelper::createDatetime($result[self::RESULT_LAST_AT]),
                 reasons: $this->createValueCounts($result[self::RESULT_REASONS]),
-            )->withUserAgents($userAgents[(string) $result[MongoHelper::FIELD_ID]] ?? []),
+                userAgents: $userAgents[(string) $result[MongoHelper::FIELD_ID]] ?? [],
+            ),
             $results,
         ));
     }
