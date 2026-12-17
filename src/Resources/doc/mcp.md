@@ -597,7 +597,8 @@ registered under the id `McpConnectionProviderInterface` (`anzusystems/auth-bund
 and personal access tokens), whose `provideConnection()` returns a `McpConnection` or `null` for a request without an MCP
 connection. Without such a service, or with `null`, the four fields are `null`; a token is never logged. A host can
 store the `McpConnection` with the data a write tool changes: it serializes as an object with `authMethod`, `id`,
-`clientId` and `clientName`.
+`clientId` and `clientName`. `McpConnection::getKey()` is the key of the connection, `"{authMethod}:{id}"`, the same as
+`ApiLogCredential::getKey()` of its API log records.
 
 `McpCompilerPass` sets three things on the server builder, and it does nothing when the server has no builder:
 
@@ -947,7 +948,8 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
 | `internalError` | `error` | any other exception |
 | `toolError` | `error` | the tool returned an error result itself |
 
-A call without an error has `outcome: ok` and no `errorCode`.
+A call without an error has `outcome: ok` and no `errorCode`. A `McpToolCallRejectedException` gets its code in the
+constructor and exposes it as the read-only `$errorCode`; a subclass of the host without a code has `rejected`.
 
 `anzu:api-log:create-collection` creates the collection and these indexes; another run changes nothing, and a different
 TTL is changed with `collMod`:
@@ -961,12 +963,17 @@ TTL is changed with `collMod`:
 `operation`, `credential.name`, `outcome` and `event` have no index: their values are not selective, the `_id` range
 bounds the query, and each index would be written with every record.
 
-`api_log.rejected_request_rate_limiter` is the service id of a `RateLimiterFactoryInterface` that limits the
-`accessDenied` and `rateLimited` records, keyed by `"{event}:{userId}"` or, without a user, `"{event}:{ip}"`; the host
-sets the count and the interval. Without it every record is written. An unavailable lock of the limiter lets the record
-through.
+`api_log.rejected_request_rate_limiter` is the service id of a `RateLimiterFactoryInterface` that limits the records
+of rejected requests; the host sets the count and the interval. `ApiLogRecordLimiter::isAccepted(string $key)` consumes
+one token of it for the key: `false` means the record is not written. Without the option every record is accepted, and
+an unavailable lock of the limiter accepts the record too. `McpRejectedRequestListener` keys the `accessDenied` and
+`rateLimited` records by `"{event}:{userId}"` or, without a user, `"{event}:{ip}"`.
 
 For other bundles:
+
+* `ApiLogRecordLimiter` is a public service whenever the bundle is loaded, also with `logs` or `api_log` disabled. A
+  bundle that writes its own records checks it before it creates one, with a key of its own that does not overlap the
+  keys above.
 
 * `ApiLogCollector::recordAuthFailure(ApiLogAuthFailure)` and `recordConnectionEvent(McpConnection, int $userId,
   ApiLogConnectionOperation, ?array $params = null)`. The collector is a service whenever the bundle is loaded, also with

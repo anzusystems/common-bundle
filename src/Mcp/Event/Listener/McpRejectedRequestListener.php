@@ -7,15 +7,12 @@ namespace AnzuSystems\CommonBundle\Mcp\Event\Listener;
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
 use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnectionProviderInterface;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\Contracts\AnzuApp;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
-use Symfony\Component\Lock\Exception\LockAcquiringException;
-use Symfony\Component\Lock\Exception\LockReleasingException;
-use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 
 final readonly class McpRejectedRequestListener
 {
@@ -27,10 +24,10 @@ final readonly class McpRejectedRequestListener
 
     public function __construct(
         private ApiLogCollector $apiLogCollector,
+        private ApiLogRecordLimiter $apiLogRecordLimiter,
         private CurrentAnzuUserProvider $currentUserProvider,
         private string $routeName,
         private ?McpConnectionProviderInterface $connectionProvider = null,
-        private ?RateLimiterFactoryInterface $rejectedRequestRateLimiter = null,
     ) {
     }
 
@@ -52,7 +49,8 @@ final readonly class McpRejectedRequestListener
             return;
         }
         $userId = $this->resolveUserId();
-        if (false === $this->isAccepted(apiLogEvent: $apiLogEvent, userId: $userId, request: $request)) {
+        $limiterKey = sprintf(self::LIMITER_KEY_FORMAT, $apiLogEvent->value, $userId ?? $request->getClientIp());
+        if (false === $this->apiLogRecordLimiter->isAccepted($limiterKey)) {
             return;
         }
         $connection = $this->connectionProvider?->provideConnection();
@@ -62,20 +60,6 @@ final readonly class McpRejectedRequestListener
             return;
         }
         $this->apiLogCollector->recordRateLimited($userId, $connection);
-    }
-
-    private function isAccepted(ApiLogEvent $apiLogEvent, ?int $userId, Request $request): bool
-    {
-        if (null === $this->rejectedRequestRateLimiter) {
-            return true;
-        }
-        $key = sprintf(self::LIMITER_KEY_FORMAT, $apiLogEvent->value, $userId ?? $request->getClientIp());
-        try {
-            return $this->rejectedRequestRateLimiter->create($key)->consume()->isAccepted();
-        } catch (LockAcquiringException|LockReleasingException) {
-            // The limit only guards the log; an unavailable lock must not drop the record.
-            return true;
-        }
     }
 
     private function resolveUserId(): ?int

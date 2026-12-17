@@ -13,10 +13,10 @@ final class McpWriteRejectedException extends McpToolCallRejectedException
 
     public static function createNotGranted(string $toolName): self
     {
-        $exception = new self(sprintf('Access denied — the write tool "%s" is not granted to this token. Create a new personal access token with this write tool.', $toolName));
-        $exception->errorCode = McpToolErrorCode::ToolNotGranted;
-
-        return $exception;
+        return new self(
+            message: sprintf('Access denied — the write tool "%s" is not granted to this token. Create a new personal access token with this write tool.', $toolName),
+            errorCode: McpToolErrorCode::ToolNotGranted,
+        );
     }
 
     public static function createReadOnlyMode(): self
@@ -44,16 +44,16 @@ final class McpWriteRejectedException extends McpToolCallRejectedException
      */
     public static function createRateLimitExceeded(array $toolNames, RateLimit $rateLimit): self
     {
-        $exception = new self(sprintf(
-            self::RATE_LIMIT_EXCEEDED_START . ' %d calls shared by %s is reached, try again after %s — do not retry before.',
-            $rateLimit->getLimit(),
-            implode(', ', $toolNames),
-            $rateLimit->getRetryAfter()
-                ->format(DATE_ATOM),
-        ));
-        $exception->errorCode = McpToolErrorCode::WriteLimitExceeded;
-
-        return $exception;
+        return new self(
+            message: sprintf(
+                self::RATE_LIMIT_EXCEEDED_START . ' %d calls shared by %s is reached, try again after %s — do not retry before.',
+                $rateLimit->getLimit(),
+                implode(', ', $toolNames),
+                $rateLimit->getRetryAfter()
+                    ->format(DATE_ATOM),
+            ),
+            errorCode: McpToolErrorCode::WriteLimitExceeded,
+        );
     }
 
     public static function createPreviewStale(string $previewToolName): self

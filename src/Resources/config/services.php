@@ -19,6 +19,7 @@ use AnzuSystems\CommonBundle\Event\Listener\ExceptionListener;
 use AnzuSystems\CommonBundle\Event\Listener\LockReleaseListener;
 use AnzuSystems\CommonBundle\Event\Subscriber\CommandLockSubscriber;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetCursorCodec;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetIndexResolver;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetPaginator;
@@ -72,6 +73,11 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$requestStack', service('request_stack'))
         ->arg('$enabled', param(ApiLogCollector::ENABLED_PARAM))
         ->tag('kernel.reset', ['method' => 'reset'])
+    ;
+
+    $services->set(ApiLogRecordLimiter::class)
+        ->arg('$rateLimiterFactory', null)
+        ->public()
     ;
 
     $services->set(CommandLockSubscriber::class)

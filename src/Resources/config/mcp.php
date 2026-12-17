@@ -8,6 +8,7 @@ use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\Command\CreateMcpLogCollectionCommand;
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
@@ -208,10 +209,10 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->set(McpRejectedRequestListener::class)
         ->arg('$apiLogCollector', service(ApiLogCollector::class))
+        ->arg('$apiLogRecordLimiter', service(ApiLogRecordLimiter::class))
         ->arg('$currentUserProvider', service(CurrentAnzuUserProvider::class))
         ->arg('$routeName', null)
         ->arg('$connectionProvider', service(McpConnectionProviderInterface::class)->nullOnInvalid())
-        ->arg('$rejectedRequestRateLimiter', null)
         ->tag('kernel.event_listener', ['event' => KernelEvents::RESPONSE])
     ;
 

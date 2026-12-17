@@ -39,7 +39,7 @@ final readonly class ApiUsageHourlyFactory
     {
         return $groups
             ->map($this->createFromGroup(...))
-            ->filter($this->hasCounts(...));
+            ->filter(static fn (AbstractApiUsageHourly $row): bool => $row->hasCounts());
     }
 
     /**
@@ -82,18 +82,6 @@ final readonly class ApiUsageHourlyFactory
             ->setLastSeenAt($group->lastAt);
     }
 
-    private function hasCounts(AbstractApiUsageHourly $row): bool
-    {
-        return $row->getCalls() > 0
-            || $row->getWrites() > 0
-            || $row->getConfirmations() > 0
-            || $row->getErrors() > 0
-            || $row->getDenied() > 0
-            || $row->getLimited() > 0
-            || $row->getAuthFailures() > 0
-            || $row->getUnknownTokenFailures() > 0;
-    }
-
     /**
      * @param callable(string): bool $isCounted
      */
@@ -121,30 +109,10 @@ final readonly class ApiUsageHourlyFactory
             countries: $this->createTopValueCounts(valueCounts: $group->countries, limit: ApiUsageBreakdown::COUNTRIES_MAX),
             asns: $this->createTopValueCounts(valueCounts: $group->asns, limit: ApiUsageBreakdown::ASNS_MAX),
             userAgentFamilies: $this->createTopValueCounts(
-                valueCounts: $this->mergeUserAgentFamilies($group->userAgents),
+                valueCounts: $this->userAgentFamilyResolver->resolveFamilyCounts($group->userAgents),
                 limit: ApiUsageBreakdown::USER_AGENT_FAMILIES_MAX,
             ),
         ));
-    }
-
-    /**
-     * @param list<ApiLogValueCount> $userAgents
-     *
-     * @return list<ApiLogValueCount>
-     */
-    private function mergeUserAgentFamilies(array $userAgents): array
-    {
-        $counts = [];
-        foreach ($userAgents as $userAgent) {
-            $family = $this->userAgentFamilyResolver->resolve(is_string($userAgent->value) ? $userAgent->value : null);
-            $counts[$family] = ($counts[$family] ?? 0) + $userAgent->count;
-        }
-
-        return array_map(
-            static fn (int|string $family, int $count): ApiLogValueCount => new ApiLogValueCount(value: (string) $family, count: $count),
-            array_keys($counts),
-            $counts,
-        );
     }
 
     /**

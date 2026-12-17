@@ -6,6 +6,7 @@ namespace AnzuSystems\CommonBundle\Tests\Mcp\Event\Listener;
 
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
@@ -19,13 +20,9 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
-use Symfony\Component\RateLimiter\LimiterInterface;
-use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
-use Symfony\Component\RateLimiter\Reservation;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 
 final class McpRejectedRequestListenerTest extends TestCase
@@ -112,34 +109,6 @@ final class McpRejectedRequestListenerTest extends TestCase
         );
     }
 
-    public function testUnavailableLockOfTheRateLimiterLetsTheRecordThrough(): void
-    {
-        $rateLimiter = new class() implements RateLimiterFactoryInterface {
-            public function create(?string $key = null): LimiterInterface
-            {
-                return new class() implements LimiterInterface {
-                    public function reserve(int $tokens = 1, ?float $maxTime = null): Reservation
-                    {
-                        throw new LockAcquiringException();
-                    }
-
-                    public function consume(int $tokens = 1): RateLimit
-                    {
-                        throw new LockAcquiringException();
-                    }
-
-                    public function reset(): void
-                    {
-                    }
-                };
-            }
-        };
-
-        $this->dispatch(userId: self::USER_ID, statusCode: Response::HTTP_FORBIDDEN, rateLimiter: $rateLimiter);
-
-        self::assertCount(1, ApiLogCollectorFactory::getSentRecords($this->transport));
-    }
-
     private static function createMcpRoute(): string
     {
         return sprintf(McpRejectedRequestListener::ROUTE_NAME_FORMAT, self::SERVER_NAME);
@@ -157,6 +126,7 @@ final class McpRejectedRequestListenerTest extends TestCase
             ->willReturn($this->createConfiguredMock(AnzuUser::class, ['getId' => $userId]));
         $listener = new McpRejectedRequestListener(
             apiLogCollector: ApiLogCollectorFactory::create($this->transport),
+            apiLogRecordLimiter: new ApiLogRecordLimiter($rateLimiter),
             currentUserProvider: $currentUserProvider,
             routeName: self::createMcpRoute(),
             connectionProvider: new StaticMcpConnectionProvider(new McpConnection(
@@ -165,7 +135,6 @@ final class McpRejectedRequestListenerTest extends TestCase
                 clientId: null,
                 clientName: 'Example Token',
             )),
-            rejectedRequestRateLimiter: $rateLimiter,
         );
         $request = new Request(attributes: ['_route' => $route ?? self::createMcpRoute()]);
 

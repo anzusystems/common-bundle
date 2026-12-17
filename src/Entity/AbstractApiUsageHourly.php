@@ -24,6 +24,19 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     public const int OPERATION_MAX_LENGTH = 128;
     public const int CREDENTIAL_NAME_MAX_LENGTH = 255;
     public const int CREDENTIAL_CLIENT_ID_MAX_LENGTH = 255;
+    // The SQL digest of an hour sums these fields, getDigestCounters() the same counters: a counter missing in one of
+    // them makes the digests always differ, and every run rewrites the recent hours.
+    public const array DIGEST_COUNTER_FIELDS = [
+        'calls',
+        'writes',
+        'confirmations',
+        'errors',
+        'denied',
+        'limited',
+        'authFailures',
+        'unknownTokenFailures',
+        'distinctIps',
+    ];
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     protected DateTimeImmutable $hour;
@@ -104,6 +117,24 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     {
         $this->hour = new DateTimeImmutable();
         $this->lastSeenAt = $this->hour;
+    }
+
+    public function getDigestCounters(): int
+    {
+        return $this->calls + $this->writes + $this->confirmations + $this->errors + $this->denied + $this->limited
+            + $this->authFailures + $this->unknownTokenFailures + $this->distinctIps;
+    }
+
+    public function hasCounts(): bool
+    {
+        return $this->calls > 0
+            || $this->writes > 0
+            || $this->confirmations > 0
+            || $this->errors > 0
+            || $this->denied > 0
+            || $this->limited > 0
+            || $this->authFailures > 0
+            || $this->unknownTokenFailures > 0;
     }
 
     public function getHour(): DateTimeImmutable

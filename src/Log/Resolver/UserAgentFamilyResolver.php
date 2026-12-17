@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Log\Resolver;
 
 use AnzuSystems\CommonBundle\Helper\StringHelper;
+use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
 
 final readonly class UserAgentFamilyResolver
 {
@@ -29,5 +30,31 @@ final readonly class UserAgentFamilyResolver
         }
 
         return mb_strtolower((string) strtok($userAgent, self::TOKEN_SEPARATORS));
+    }
+
+    /**
+     * @param list<ApiLogValueCount> $userAgents
+     *
+     * @return list<ApiLogValueCount> the most frequent family first, families with the same count by name
+     */
+    public function resolveFamilyCounts(array $userAgents): array
+    {
+        $counts = [];
+        foreach ($userAgents as $userAgent) {
+            $family = $this->resolve(is_string($userAgent->value) ? $userAgent->value : null);
+            $counts[$family] = ($counts[$family] ?? 0) + $userAgent->count;
+        }
+        $familyCounts = array_map(
+            static fn (int|string $family, int $count): ApiLogValueCount => new ApiLogValueCount(value: (string) $family, count: $count),
+            array_keys($counts),
+            $counts,
+        );
+        usort(
+            $familyCounts,
+            static fn (ApiLogValueCount $first, ApiLogValueCount $second): int => [$second->count, (string) $first->value]
+                <=> [$first->count, (string) $second->value],
+        );
+
+        return $familyCounts;
     }
 }

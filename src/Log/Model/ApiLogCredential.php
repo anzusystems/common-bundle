@@ -11,6 +11,7 @@ use AnzuSystems\SerializerBundle\Attributes\Serialize;
 final readonly class ApiLogCredential
 {
     private const string KEY_FORMAT = '%s:%d';
+    private const string CLIENT_KEY_FORMAT = '%s:%s';
 
     public function __construct(
         #[Serialize]
@@ -37,6 +38,11 @@ final readonly class ApiLogCredential
     public static function createKey(McpAuthMethod $type, int $id): string
     {
         return sprintf(self::KEY_FORMAT, $type->value, $id);
+    }
+
+    public static function createClientKey(McpAuthMethod $type, ?string $name): string
+    {
+        return sprintf(self::CLIENT_KEY_FORMAT, $type->value, (string) $name);
     }
 
     public function getKey(): string

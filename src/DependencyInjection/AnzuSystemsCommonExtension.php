@@ -73,6 +73,7 @@ use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
 use AnzuSystems\CommonBundle\Log\Factory\LogContextFactory;
 use AnzuSystems\CommonBundle\Log\LogFacade;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
 use AnzuSystems\CommonBundle\Mcp\Attribute\AsMcpTool;
@@ -254,6 +255,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ApiLogCollector::ENABLED_PARAM,
             $this->processedConfig['logs']['enabled'] ? $this->processedConfig['api_log']['enabled'] : false,
         );
+        $this->loadApiLogRecordLimiter($container);
         $this->loadLogs($loader, $container);
         $this->loadApiUsage($loader, $container);
         $this->loadMcp($loader, $container);
@@ -627,6 +629,18 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ->replaceArgument('$apiLogCollectionName', $apiLog['collection']);
     }
 
+    private function loadApiLogRecordLimiter(ContainerBuilder $container): void
+    {
+        $rateLimiter = $this->processedConfig['api_log']['rejected_request_rate_limiter'];
+        if (false === is_string($rateLimiter)) {
+            return;
+        }
+
+        $container
+            ->getDefinition(ApiLogRecordLimiter::class)
+            ->replaceArgument('$rateLimiterFactory', new Reference($rateLimiter));
+    }
+
     private function loadApiUsage(LoaderInterface $loader, ContainerBuilder $container): void
     {
         $entityClass = $this->processedConfig['api_log']['usage_hourly_entity_class'];
@@ -782,13 +796,9 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ->getDefinition(McpHostRouteListener::class)
             ->replaceArgument('$mcpPod', $mcp['pod']);
 
-        $rejectedRequestListener = $container
+        $container
             ->getDefinition(McpRejectedRequestListener::class)
             ->replaceArgument('$routeName', sprintf(McpRejectedRequestListener::ROUTE_NAME_FORMAT, $serverName));
-        $rejectedRequestRateLimiter = $this->processedConfig['api_log']['rejected_request_rate_limiter'];
-        if (is_string($rejectedRequestRateLimiter)) {
-            $rejectedRequestListener->replaceArgument('$rejectedRequestRateLimiter', new Reference($rejectedRequestRateLimiter));
-        }
 
         $registryReference = new Reference(sprintf('mcp.server.%s.registry', $serverName));
         $container

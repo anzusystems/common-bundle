@@ -26,9 +26,7 @@ final readonly class ApiUsageHourDigest
         $counters = 0;
         $lastSeenAt = null;
         foreach ($rows as $row) {
-            $counters += $row->getCalls() + $row->getWrites() + $row->getConfirmations() + $row->getErrors()
-                + $row->getDenied() + $row->getLimited() + $row->getAuthFailures() + $row->getUnknownTokenFailures()
-                + $row->getDistinctIps();
+            $counters += $row->getDigestCounters();
             if (null === $lastSeenAt || $row->getLastSeenAt() > $lastSeenAt) {
                 $lastSeenAt = $row->getLastSeenAt();
             }

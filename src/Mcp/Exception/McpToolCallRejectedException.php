@@ -9,10 +9,10 @@ use RuntimeException;
 
 abstract class McpToolCallRejectedException extends RuntimeException
 {
-    public protected(set) McpToolErrorCode $errorCode = McpToolErrorCode::Rejected;
-
-    final protected function __construct(string $message)
-    {
+    final protected function __construct(
+        string $message,
+        public readonly McpToolErrorCode $errorCode = McpToolErrorCode::Rejected,
+    ) {
         parent::__construct($message);
     }
 }

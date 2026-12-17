@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Repository;
 
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHour;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageHourDigest;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
@@ -45,7 +46,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string ALIAS = 'apiUsageHourly';
     private const string DAY_EPOCH = '1970-01-01';
     private const string TIMEZONE_UTC = 'UTC';
-    private const string KEY_SEPARATOR = "\0";
     private const string BREAKDOWN_ITEM_VALUE_TYPE = 'VARCHAR(' . ApiLog::USER_AGENT_MAX_LENGTH . ')';
 
     private const string FIELD_ID = 'id';
@@ -99,17 +99,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         self::FIELD_RESPONSE_BYTES_SUM => Types::BIGINT,
         self::FIELD_BREAKDOWN => Types::JSON,
         self::FIELD_LAST_SEEN_AT => Types::DATETIME_IMMUTABLE,
-    ];
-    private const array DIGEST_COUNTER_FIELDS = [
-        self::FIELD_CALLS,
-        self::FIELD_WRITES,
-        self::FIELD_CONFIRMATIONS,
-        self::FIELD_ERRORS,
-        self::FIELD_DENIED,
-        self::FIELD_LIMITED,
-        self::FIELD_AUTH_FAILURES,
-        self::FIELD_UNKNOWN_TOKEN_FAILURES,
-        self::FIELD_DISTINCT_IPS,
     ];
 
     private const string RESULT_HOUR = 'hourValue';
@@ -216,7 +205,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
      */
     public function findAllHourDigestsByHourRange(DateTimeImmutable $from, DateTimeImmutable $until): Collection
     {
-        $counters = implode(' + ', array_map($this->field(...), self::DIGEST_COUNTER_FIELDS));
+        $counters = implode(' + ', array_map($this->field(...), AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS));
         $results = $this->createQueryBuilder(self::ALIAS)
             ->select($this->field(self::FIELD_HOUR) . ' AS ' . self::RESULT_HOUR)
             ->addSelect(sprintf('COUNT(%s) AS %s', $this->field(self::FIELD_ID), self::RESULT_ROWS))
@@ -257,7 +246,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->setParameter('userSubjectType', ApiLogSubjectType::User->value)
             ->setParameter('oauthCredentialType', McpAuthMethod::OAuth->value)
             ->setParameter('patCredentialType', McpAuthMethod::PersonalAccessToken->value);
-        foreach (self::DIGEST_COUNTER_FIELDS as $field) {
+        foreach (AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS as $field) {
             $queryBuilder->addSelect(sprintf('SUM(%s) AS %s', $this->field($field), $field));
         }
         /** @var array<string, mixed> $totals */
@@ -295,12 +284,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         $this->addSeriesKeySelect(queryBuilder: $queryBuilder, seriesBy: $seriesBy);
 
         return new ArrayCollection(array_map(
-            fn (array $result): ApiUsageKeySeries => new ApiUsageKeySeries(
-                credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
-                credentialId: $this->readNullableInt($result[self::RESULT_CREDENTIAL_ID] ?? null),
-                credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
-                calls: (int) $result[self::RESULT_CALLS],
-            ),
+            $this->createKeySeries(...),
             $queryBuilder->getQuery()->getArrayResult(),
         ));
     }
@@ -326,24 +310,13 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         $queryBuilder->andWhere($this->addSeriesKeysCondition(queryBuilder: $queryBuilder, seriesBy: $seriesBy, keySeries: $keySeries));
         $pointsByKey = [];
         foreach ($queryBuilder->getQuery()->getArrayResult() as $result) {
-            $key = $this->createSeriesKey(
-                credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
-                credentialId: $this->readNullableInt($result[self::RESULT_CREDENTIAL_ID] ?? null),
-                credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
-                seriesBy: $seriesBy,
-            );
-            $pointsByKey[$key][] = $this->createPoint(result: $result, daySegment: $daySegment);
+            $pointsByKey[$this->createKeySeries($result)->getKey()][] = $this->createPoint(result: $result, daySegment: $daySegment);
         }
 
         return $keySeries->map(
-            fn (ApiUsageKeySeries $series): ApiUsageKeySeries => $series->withPoints(new ArrayCollection(
-                $pointsByKey[$this->createSeriesKey(
-                    credentialType: $series->credentialType,
-                    credentialId: $series->credentialId,
-                    credentialName: $series->credentialName,
-                    seriesBy: $seriesBy,
-                )] ?? [],
-            )),
+            static fn (ApiUsageKeySeries $series): ApiUsageKeySeries => $series->withPoints(
+                new ArrayCollection($pointsByKey[$series->getKey()] ?? []),
+            ),
         );
     }
 
@@ -504,7 +477,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     }
 
     /**
-     * @return Collection<int, ApiUsageConnectionRow>
+     * @return Collection<int, ApiUsageConnectionRow> with the countries of each connection
      */
     public function findAllConnectionRowsByFilter(ApiUsageHourlyFilter $filter): Collection
     {
@@ -525,7 +498,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->getQuery()
             ->getArrayResult();
 
-        return new ArrayCollection(array_map(
+        $rows = new ArrayCollection(array_map(
             fn (array $result): ApiUsageConnectionRow => new ApiUsageConnectionRow(
                 credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
                 credentialId: (int) $result[self::RESULT_CREDENTIAL_ID],
@@ -538,6 +511,28 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ),
             $results,
         ));
+        $credentialIdsByType = [];
+        foreach ($rows as $row) {
+            $credentialIdsByType[$row->credentialType->value][] = $row->credentialId;
+        }
+        $countries = $this->findBreakdownValuesByCredentialIds(
+            channel: $filter->channel,
+            credentialIdsByType: $credentialIdsByType,
+            from: $filter->from,
+            until: $filter->until,
+            field: ApiUsageBreakdown::FIELD_COUNTRIES,
+        );
+
+        return $rows->map(
+            static fn (ApiUsageConnectionRow $row): ApiUsageConnectionRow => $row->withCountries(
+                array_filter(
+                    $countries[ApiLogCredential::createKey(type: $row->credentialType, id: $row->credentialId)] ?? [],
+                    is_string(...),
+                )
+                    |> array_values(...)
+                    |> (static fn (array $values): array => array_slice(array: $values, offset: 0, length: ApiUsageBreakdown::COUNTRIES_MAX)),
+            ),
+        );
     }
 
     /**
@@ -638,16 +633,94 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @param Collection<int, ApiLogCredential> $credentials
      *
-     * @return array<string, list<string|null>> values by credential key, the most frequent first
+     * @return array<string, list<string|null>> countries by ApiLogCredential::getKey(), the most frequent first
      */
-    public function findBreakdownValuesByCredentials(
+    public function findCountriesByCredentials(
         ApiLogChannel $channel,
         Collection $credentials,
         DateTimeImmutable $from,
         DateTimeImmutable $until,
+    ): array {
+        return $this->findBreakdownValuesByCredentialIds(
+            channel: $channel,
+            credentialIdsByType: $this->groupCredentialIdsByType($credentials),
+            from: $from,
+            until: $until,
+            field: ApiUsageBreakdown::FIELD_COUNTRIES,
+        );
+    }
+
+    /**
+     * @param Collection<int, ApiLogCredential> $credentials
+     *
+     * @return array<string, list<int|null>> ASNs by ApiLogCredential::getKey(), the most frequent first
+     */
+    public function findAsnsByCredentials(
+        ApiLogChannel $channel,
+        Collection $credentials,
+        DateTimeImmutable $from,
+        DateTimeImmutable $until,
+    ): array {
+        $asns = $this->findBreakdownValuesByCredentialIds(
+            channel: $channel,
+            credentialIdsByType: $this->groupCredentialIdsByType($credentials),
+            from: $from,
+            until: $until,
+            field: ApiUsageBreakdown::FIELD_ASNS,
+        );
+
+        return array_map(
+            fn (array $values): array => array_map($this->readNullableInt(...), $values),
+            $asns,
+        );
+    }
+
+    /**
+     * @param Collection<int, ApiLogCredential> $credentials
+     *
+     * @return array<string, list<string>> User-Agent families by ApiLogCredential::getKey(), the most frequent first
+     */
+    public function findUserAgentFamiliesByCredentials(
+        ApiLogChannel $channel,
+        Collection $credentials,
+        DateTimeImmutable $from,
+        DateTimeImmutable $until,
+    ): array {
+        $userAgentFamilies = $this->findBreakdownValuesByCredentialIds(
+            channel: $channel,
+            credentialIdsByType: $this->groupCredentialIdsByType($credentials),
+            from: $from,
+            until: $until,
+            field: ApiUsageBreakdown::FIELD_USER_AGENT_FAMILIES,
+        );
+
+        return array_map(
+            static fn (array $values): array => array_map(strval(...), $values),
+            $userAgentFamilies,
+        );
+    }
+
+    /**
+     * @return class-string<AbstractApiUsageHourly>
+     */
+    protected function getEntityClass(): string
+    {
+        return $this->entityClass;
+    }
+
+    /**
+     * @param array<string, list<int>> $credentialIdsByType
+     *
+     * @return array<string, list<string|null>> values by ApiLogCredential::getKey(), the most frequent first
+     */
+    private function findBreakdownValuesByCredentialIds(
+        ApiLogChannel $channel,
+        array $credentialIdsByType,
+        DateTimeImmutable $from,
+        DateTimeImmutable $until,
         string $field,
     ): array {
-        if ($credentials->isEmpty()) {
+        if (empty($credentialIdsByType)) {
             return [];
         }
         $metadata = $this->getClassMetadata();
@@ -662,15 +735,15 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             'until' => Types::DATETIME_IMMUTABLE,
         ];
         $conditions = [];
-        foreach ($this->groupCredentialIdsByType($credentials) as $index => [$credentialType, $credentialIds]) {
+        foreach (array_keys($credentialIdsByType) as $index => $credentialType) {
             $conditions[] = sprintf(
                 '(%1$s = :type%2$d AND %3$s IN (:ids%2$d))',
                 $column(self::FIELD_CREDENTIAL_TYPE),
                 $index,
                 $column(self::FIELD_CREDENTIAL_ID),
             );
-            $params['type' . $index] = $credentialType->value;
-            $params['ids' . $index] = $credentialIds;
+            $params['type' . $index] = $credentialType;
+            $params['ids' . $index] = $credentialIdsByType[$credentialType];
             $types['ids' . $index] = ArrayParameterType::INTEGER;
         }
         $sql = sprintf(
@@ -706,14 +779,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         }
 
         return $values;
-    }
-
-    /**
-     * @return class-string<AbstractApiUsageHourly>
-     */
-    protected function getEntityClass(): string
-    {
-        return $this->entityClass;
     }
 
     /**
@@ -900,8 +965,9 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
      */
     private function addCredentialsCondition(QueryBuilder $queryBuilder, Collection $credentials): string
     {
+        $credentialIdsByType = $this->groupCredentialIdsByType($credentials);
         $conditions = [];
-        foreach ($this->groupCredentialIdsByType($credentials) as $index => [$credentialType, $credentialIds]) {
+        foreach (array_keys($credentialIdsByType) as $index => $credentialType) {
             $conditions[] = sprintf(
                 '(%1$s = :credentialType%2$d AND %3$s IN (:credentialIds%2$d))',
                 $this->field(self::FIELD_CREDENTIAL_TYPE),
@@ -909,8 +975,8 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
                 $this->field(self::FIELD_CREDENTIAL_ID),
             );
             $queryBuilder
-                ->setParameter('credentialType' . $index, $credentialType->value)
-                ->setParameter(key: 'credentialIds' . $index, value: $credentialIds, type: ArrayParameterType::INTEGER);
+                ->setParameter('credentialType' . $index, $credentialType)
+                ->setParameter(key: 'credentialIds' . $index, value: $credentialIdsByType[$credentialType], type: ArrayParameterType::INTEGER);
         }
 
         return implode(' OR ', $conditions);
@@ -919,7 +985,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @param Collection<int, ApiLogCredential> $credentials
      *
-     * @return list<array{McpAuthMethod, list<int>}>
+     * @return array<string, list<int>> ids by the value of the credential type
      */
     private function groupCredentialIdsByType(Collection $credentials): array
     {
@@ -929,8 +995,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         }
 
         return array_map(
-            static fn (string $type, array $ids): array => [McpAuthMethod::from($type), array_values(array_unique($ids))],
-            array_keys($idsByType),
+            static fn (array $ids): array => array_unique($ids) |> array_values(...),
             $idsByType,
         );
     }
@@ -1013,13 +1078,17 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         return $operationCalls;
     }
 
-    private function createSeriesKey(McpAuthMethod $credentialType, ?int $credentialId, ?string $credentialName, ApiUsageSeriesBy $seriesBy): string
+    /**
+     * @param array<string, mixed> $result
+     */
+    private function createKeySeries(array $result): ApiUsageKeySeries
     {
-        if ($seriesBy->is(ApiUsageSeriesBy::Connection)) {
-            return ApiLogCredential::createKey(type: $credentialType, id: (int) $credentialId);
-        }
-
-        return $credentialType->value . self::KEY_SEPARATOR . $credentialName;
+        return new ApiUsageKeySeries(
+            credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
+            credentialId: $this->readNullableInt($result[self::RESULT_CREDENTIAL_ID] ?? null),
+            credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
+            calls: (int) $result[self::RESULT_CALLS],
+        );
     }
 
     private function createAuthMethod(mixed $value): McpAuthMethod

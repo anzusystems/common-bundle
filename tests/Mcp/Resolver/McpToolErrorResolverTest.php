@@ -57,6 +57,7 @@ final class McpToolErrorResolverTest extends TestCase
     {
         return [
             'tool not granted to the user' => [McpToolAccessRejectedException::createNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
+            'prompt not granted to the user' => [McpToolAccessRejectedException::createPromptNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
             'write not granted to the token' => [McpWriteRejectedException::createNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
             'write limit' => [
                 McpWriteRejectedException::createRateLimitExceeded(

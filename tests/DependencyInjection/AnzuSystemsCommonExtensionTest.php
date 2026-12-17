@@ -15,6 +15,7 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\McpRateLimiter;
@@ -240,16 +241,44 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
     }
 
-    public function testRejectedRequestListenerGetsTheRouteOfTheServerAndTheRateLimiter(): void
+    public function testRejectedRequestListenerGetsTheRouteOfTheServerAndTheRecordLimiter(): void
     {
-        $container = $this->buildContainer(apiLog: ['enabled' => true, 'rejected_request_rate_limiter' => self::REJECTED_REQUEST_RATE_LIMITER_ID]);
+        $container = $this->buildContainer(apiLog: ['enabled' => true]);
 
         $listener = $container->getDefinition(McpRejectedRequestListener::class);
         self::assertSame('_mcp_endpoint_example', $listener->getArgument('$routeName'));
-        $rateLimiter = $listener->getArgument('$rejectedRequestRateLimiter');
-        self::assertInstanceOf(Reference::class, $rateLimiter);
-        self::assertSame(self::REJECTED_REQUEST_RATE_LIMITER_ID, (string) $rateLimiter);
+        $recordLimiter = $listener->getArgument('$apiLogRecordLimiter');
+        self::assertInstanceOf(Reference::class, $recordLimiter);
+        self::assertSame(ApiLogRecordLimiter::class, (string) $recordLimiter);
         self::assertTrue($container->getParameter(ApiLogCollector::ENABLED_PARAM));
+    }
+
+    /**
+     * @dataProvider recordLimiterProvider
+     *
+     * @param array<string, string> $apiLog
+     */
+    public function testRecordLimiterGetsTheRateLimiterOfTheOption(array $apiLog, bool $logsAndMcpEnabled, ?Reference $expectedRateLimiter): void
+    {
+        $container = $this->buildContainer(mcp: ['enabled' => $logsAndMcpEnabled], apiLog: $apiLog, logsEnabled: $logsAndMcpEnabled);
+
+        $recordLimiter = $container->getDefinition(ApiLogRecordLimiter::class);
+        self::assertTrue($recordLimiter->isPublic());
+        self::assertEquals($expectedRateLimiter, $recordLimiter->getArgument('$rateLimiterFactory'));
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, bool, Reference|null}>
+     */
+    public static function recordLimiterProvider(): array
+    {
+        $apiLog = ['rejected_request_rate_limiter' => self::REJECTED_REQUEST_RATE_LIMITER_ID];
+
+        return [
+            'with the option' => [$apiLog, true, new Reference(self::REJECTED_REQUEST_RATE_LIMITER_ID)],
+            'with the option, without logs and mcp' => [$apiLog, false, new Reference(self::REJECTED_REQUEST_RATE_LIMITER_ID)],
+            'without the option' => [[], true, null],
+        ];
     }
 
     /**

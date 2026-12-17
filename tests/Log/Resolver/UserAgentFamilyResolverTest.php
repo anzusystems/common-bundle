@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Log\Resolver;
 
+use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
 use AnzuSystems\CommonBundle\Log\Resolver\UserAgentFamilyResolver;
 use PHPUnit\Framework\TestCase;
 
@@ -34,5 +35,32 @@ final class UserAgentFamilyResolverTest extends TestCase
             'spaces' => ['   ', UserAgentFamilyResolver::FAMILY_UNKNOWN],
             'missing' => [null, UserAgentFamilyResolver::FAMILY_UNKNOWN],
         ];
+    }
+
+    public function testFamilyCountsSumTheUserAgentsOfOneFamily(): void
+    {
+        $familyCounts = new UserAgentFamilyResolver()->resolveFamilyCounts([
+            new ApiLogValueCount(value: 'curl/8', count: 2),
+            new ApiLogValueCount(value: 'claude-code/2.1', count: 1),
+            new ApiLogValueCount(value: null, count: 3),
+            new ApiLogValueCount(value: 'claude-code/2.2', count: 2),
+            new ApiLogValueCount(value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', count: 2),
+            new ApiLogValueCount(value: '', count: 1),
+        ]);
+
+        self::assertSame(
+            [
+                [UserAgentFamilyResolver::FAMILY_UNKNOWN, 4],
+                ['claude-code', 3],
+                [UserAgentFamilyResolver::FAMILY_BROWSER, 2],
+                ['curl', 2],
+            ],
+            array_map(static fn (ApiLogValueCount $familyCount): array => [$familyCount->value, $familyCount->count], $familyCounts),
+        );
+    }
+
+    public function testFamilyCountsOfNoUserAgentAreEmpty(): void
+    {
+        self::assertSame([], new UserAgentFamilyResolver()->resolveFamilyCounts([]));
     }
 }

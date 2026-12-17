@@ -10,17 +10,17 @@ final class McpToolAccessRejectedException extends McpToolCallRejectedException
 {
     public static function createNotGranted(string $toolName): self
     {
-        $exception = new self(sprintf('Access denied — the current MCP user is not allowed to use the tool "%s".', $toolName));
-        $exception->errorCode = McpToolErrorCode::ToolNotGranted;
-
-        return $exception;
+        return new self(
+            message: sprintf('Access denied — the current MCP user is not allowed to use the tool "%s".', $toolName),
+            errorCode: McpToolErrorCode::ToolNotGranted,
+        );
     }
 
     public static function createPromptNotGranted(string $promptName): self
     {
-        $exception = new self(sprintf('Access denied — the current MCP user is not allowed to use every tool of the prompt "%s".', $promptName));
-        $exception->errorCode = McpToolErrorCode::ToolNotGranted;
-
-        return $exception;
+        return new self(
+            message: sprintf('Access denied — the current MCP user is not allowed to use every tool of the prompt "%s".', $promptName),
+            errorCode: McpToolErrorCode::ToolNotGranted,
+        );
     }
 }

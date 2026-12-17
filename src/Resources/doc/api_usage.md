@@ -33,7 +33,9 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 10, 10 and 5 values, sorted by `count`. `value: null` is a request without the `CF-IPCountry` or `X-Client-Asn` header;
 an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys.
 
-A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row.
+A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row
+(`AbstractApiUsageHourly::hasCounts()`). An hour changed when its number of rows, the newest `lastSeenAt` or the sum of
+the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCounters()`) differs from the stored rows.
 
 ## Enabling
 
@@ -113,7 +115,9 @@ the `from` and `until` hours, and optionally `userId` or one connection (`creden
 * `findTotals()`: `ApiUsageTotals` of the filter.
 * `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
   sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
-  of each local day part) they are local days.
+  of each local day part) they are local days. `ApiUsageKeySeries::getKey()` is the key of a series: the key of the
+  connection, `ApiLogCredential::createKey()`, by connection, and the key of the client,
+  `ApiLogCredential::createClientKey()` (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
 * `findUserRows()`: the users with the most calls, with the calls of the previous period.
 * `findToolRows()`, `findClientRows()`: the tools and clients with the most calls.
 * `findConnectionRows()`: the connections of one user, with their countries.
@@ -132,4 +136,6 @@ The caller sets the limits. The read models carry `#[Serialize]`, so an API retu
 * starts with `Mozilla/` → `browser`;
 * otherwise the first token before `/` or a space.
 
+`UserAgentFamilyResolver::resolveFamilyCounts(list<ApiLogValueCount> $userAgents): list<ApiLogValueCount>` adds up the
+counts of the User-Agents of one family; the most frequent family comes first, families with the same count by name.
 The recompute counts `breakdown.userAgentFamilies` with it.
