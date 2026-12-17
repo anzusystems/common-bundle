@@ -5,18 +5,31 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Tests\DependencyInjection;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
+use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
+use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
 use AnzuSystems\CommonBundle\DependencyInjection\AnzuSystemsCommonExtension;
 use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
+use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\McpRateLimiter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteDependencyProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteGuard;
 use AnzuSystems\CommonBundle\Mcp\Security\McpPreviewHashReservation;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteConfirmation;
+use AnzuSystems\CommonBundle\Messenger\Message\ApiLogMessage;
+use AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly;
+use AnzuSystems\CommonBundle\Tests\Data\Entity\Example;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\DeletableExample;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\DeletableExampleDependencyProvider;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\ResolveInstanceofConditionalsPass;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
@@ -37,6 +50,10 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     private const string FALLBACK_LOCALE = 'sk';
     private const string CACHE_POOL_ID = 'example.cache';
     private const string SERVER_TITLE = 'Example CMS (staging)';
+    private const string LOG_TRANSPORT = 'log';
+    private const string MONGO_URI = 'mongodb://localhost:27017';
+    private const string MONGO_DATABASE = 'logs';
+    private const string REJECTED_REQUEST_RATE_LIMITER_ID = 'limiter.mcp_rejected_request_log';
 
     public function testRateLimiterLocksTheSlidingWindowWithARedisLockFactory(): void
     {
@@ -197,12 +214,111 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         self::assertSame('mcp.server.example.registry', (string) $registry);
     }
 
-    private function buildContainer(array $rateLimiter = [], array $mcp = []): ContainerBuilder
+    public function testApiLogMessageIsRoutedToTheLogTransport(): void
+    {
+        $container = $this->buildContainer();
+
+        $routing = array_merge(...array_map(
+            static fn (array $config): array => $config['messenger']['routing'] ?? [],
+            $container->getExtensionConfig('framework'),
+        ));
+        self::assertSame(self::LOG_TRANSPORT, $routing[ApiLogMessage::class]);
+    }
+
+    public function testApiLogMongoInheritsTheJournalConnection(): void
+    {
+        $container = $this->buildContainer();
+
+        self::assertSame(self::MONGO_URI, $container->getDefinition('anzu_mongo_api_log_client')->getArgument('$uri'));
+        $collection = $container->getDefinition('anzu_mongo_api_log_collection');
+        self::assertSame(self::MONGO_DATABASE, $collection->getArgument('$databaseName'));
+        self::assertSame(ApiLog::COLLECTION_NAME, $collection->getArgument('$collectionName'));
+        self::assertSame(
+            ApiLog::COLLECTION_NAME,
+            $container->getDefinition(CreateApiLogCollectionCommand::class)->getArgument('$apiLogCollectionName'),
+        );
+        self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
+    }
+
+    public function testRejectedRequestListenerGetsTheRouteOfTheServerAndTheRateLimiter(): void
+    {
+        $container = $this->buildContainer(apiLog: ['enabled' => true, 'rejected_request_rate_limiter' => self::REJECTED_REQUEST_RATE_LIMITER_ID]);
+
+        $listener = $container->getDefinition(McpRejectedRequestListener::class);
+        self::assertSame('_mcp_endpoint_example', $listener->getArgument('$routeName'));
+        $rateLimiter = $listener->getArgument('$rejectedRequestRateLimiter');
+        self::assertInstanceOf(Reference::class, $rateLimiter);
+        self::assertSame(self::REJECTED_REQUEST_RATE_LIMITER_ID, (string) $rateLimiter);
+        self::assertTrue($container->getParameter(ApiLogCollector::ENABLED_PARAM));
+    }
+
+    /**
+     * @dataProvider apiUsageProvider
+     */
+    public function testApiUsageIsRegisteredOnlyWithTheEntityClass(?string $entityClass): void
+    {
+        $container = $this->buildContainer(apiLog: ['usage_hourly_entity_class' => $entityClass, 'usage_hourly_retention_days' => 181]);
+
+        $registered = is_string($entityClass);
+        self::assertSame($registered, $container->hasDefinition(ApiUsageHourlyFinder::class));
+        self::assertSame($registered, $container->hasDefinition(ApiUsageProcessFacade::class));
+        self::assertSame($registered, $container->hasDefinition(ProcessApiUsageCommand::class));
+        if (false === $registered) {
+            return;
+        }
+        self::assertSame($entityClass, $container->getDefinition(ApiUsageHourlyRepository::class)->getArgument('$entityClass'));
+        self::assertSame($entityClass, $container->getDefinition(ApiUsageHourlyFactory::class)->getArgument('$entityClass'));
+        self::assertSame(181, $container->getDefinition(ApiUsageProcessFacade::class)->getArgument('$usageHourlyRetentionDays'));
+    }
+
+    /**
+     * @return array<string, array{class-string|null}>
+     */
+    public static function apiUsageProvider(): array
+    {
+        return [
+            'without the entity class' => [null],
+            'with the entity class' => [ApiUsageHourly::class],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidApiLogProvider
+     *
+     * @param array<string, mixed> $apiLog
+     */
+    public function testInvalidApiLogConfigIsRefused(array $apiLog): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->buildContainer(apiLog: $apiLog);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function invalidApiLogProvider(): array
+    {
+        return [
+            'entity class of another kind' => [['usage_hourly_entity_class' => Example::class]],
+            'retention shorter than the api log' => [['usage_hourly_entity_class' => ApiUsageHourly::class, 'usage_hourly_retention_days' => 30]],
+        ];
+    }
+
+    public function testApiUsageWithoutLogsFailsAtCompileTime(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('usage_hourly_entity_class');
+
+        $this->buildContainer(apiLog: ['usage_hourly_entity_class' => ApiUsageHourly::class], logsEnabled: false);
+    }
+
+    private function buildContainer(array $rateLimiter = [], array $mcp = [], array $apiLog = [], bool $logsEnabled = true): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
         $container->registerExtension($this->createMcpExtension());
-        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig($rateLimiter, $mcp));
+        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig(rateLimiter: $rateLimiter, mcp: $mcp, apiLog: $apiLog, logsEnabled: $logsEnabled));
 
         $extension = new AnzuSystemsCommonExtension();
         $extension->prepend($container);
@@ -211,13 +327,13 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         return $container;
     }
 
-    private function createConfig(array $rateLimiter, array $mcp): array
+    private function createConfig(array $rateLimiter, array $mcp, array $apiLog, bool $logsEnabled): array
     {
         $mongo = [
-            'uri' => 'mongodb://localhost:27017',
+            'uri' => self::MONGO_URI,
             'username' => 'anzu',
             'password' => 'anzu',
-            'database' => 'logs',
+            'database' => self::MONGO_DATABASE,
         ];
 
         return [
@@ -225,8 +341,9 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
                 'app_redis' => self::APP_REDIS_ID,
             ],
             'logs' => [
+                'enabled' => $logsEnabled,
                 'messenger_transport' => [
-                    'name' => 'log',
+                    'name' => self::LOG_TRANSPORT,
                     'dsn' => 'in-memory://',
                 ],
                 'journal' => [
@@ -243,6 +360,7 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
                 'log_tools_permission' => 'mcp_tool_searchAppLogs',
                 'rate_limiter' => $rateLimiter,
             ],
+            'api_log' => $apiLog,
         ];
     }
 

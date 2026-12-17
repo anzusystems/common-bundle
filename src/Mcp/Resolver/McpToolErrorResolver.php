@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Mcp\Resolver;
 use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolCallRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolInputException;
+use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Pagination\Keyset\Exception\InvalidCursorException;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
@@ -40,6 +41,19 @@ final readonly class McpToolErrorResolver
             ]),
             $exception instanceof AccessDeniedException => self::ACCESS_DENIED_MESSAGE,
             default => null,
+        };
+    }
+
+    public function resolveErrorCode(Throwable $exception): McpToolErrorCode
+    {
+        return match (true) {
+            $exception instanceof McpToolCallRejectedException => $exception->errorCode,
+            $exception instanceof AccessDeniedException => McpToolErrorCode::AccessDenied,
+            $exception instanceof McpToolInputException,
+            $exception instanceof ValidationException,
+            $exception instanceof InvalidCursorException => McpToolErrorCode::InvalidInput,
+            null !== $this->resolveBackendMessage($exception) => McpToolErrorCode::BackendError,
+            default => McpToolErrorCode::InternalError,
         };
     }
 

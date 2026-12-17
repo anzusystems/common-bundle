@@ -1,0 +1,445 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AnzuSystems\CommonBundle\Tests\Domain\ApiUsage\Finder;
+
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHour;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsagePoint;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Enum\ApiUsageSeriesBy;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageDaySegment;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageHourlyFilter;
+use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
+use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
+use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
+use AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly;
+use AnzuSystems\SerializerBundle\Serializer;
+use DateTimeImmutable;
+use DateTimeZone;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\ORM\EntityManagerInterface;
+
+final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
+{
+    private const string DAY = '2026-11-10';
+    private const string DATETIME_FORMAT = 'Y-m-d H:i';
+    private const string TOOL_A = 'tool_a';
+    private const string TOOL_B = 'tool_b';
+    private const string TOKEN_A = 'Token A';
+    private const string CLIENT_B = 'Client B';
+    private const int USER_ONE = 1;
+    private const int USER_TWO = 2;
+    private const int USER_THREE = 3;
+
+    private EntityManagerInterface $entityManager;
+    private ApiUsageHourlyFinder $finder;
+
+    protected function setUp(): void
+    {
+        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->entityManager->createQueryBuilder()
+            ->delete(ApiUsageHourly::class, 'row')
+            ->getQuery()
+            ->execute();
+        $this->finder = self::getContainer()->get(ApiUsageHourlyFinder::class . '.test');
+    }
+
+    /**
+     * @dataProvider totalsDataProvider
+     *
+     * @param array{userId?: int, credentialType?: McpAuthMethod, credentialId?: int, credentialName?: string} $filterValues
+     * @param list<int|string|null> $expected
+     */
+    public function testTotals(array $filterValues, bool $emptyRange, array $expected): void
+    {
+        $this->insertTotalsRows();
+        $filter = new ApiUsageHourlyFilter(...$filterValues, channel: ApiLogChannel::Mcp, from: self::createHour(0), until: self::createHour(24));
+        if ($emptyRange) {
+            $filter = $filter->withRange(self::createHour(-48), self::createHour(-24));
+        }
+
+        $totals = $this->finder->findTotals($filter);
+
+        self::assertSame($expected, [
+            $totals->calls,
+            $totals->writes,
+            $totals->errors,
+            $totals->denied,
+            $totals->authFailures,
+            $totals->unknownTokenFailures,
+            $totals->activeUsers,
+            $totals->activeConnections,
+            $totals->activeOAuthConnections,
+            $totals->activePersonalAccessTokens,
+            $totals->lastUsedAt?->format(self::DATETIME_FORMAT),
+            $totals->lastUsedCredentialName,
+        ]);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, bool, list<int|string|null>}>
+     */
+    public static function totalsDataProvider(): array
+    {
+        return [
+            'no filter' => [[], false, [5, 1, 1, 2, 4, 3, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
+            'user' => [['userId' => self::USER_ONE], false, [3, 1, 1, 2, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
+            'credential type' => [['credentialType' => McpAuthMethod::OAuth], false, [2, 0, 0, 2, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
+            'connection' => [['credentialType' => McpAuthMethod::OAuth, 'credentialId' => 21], false, [0, 0, 0, 2, 0, 0, 0, 0, 0, 0, null, null]],
+            'credential name' => [['credentialName' => self::CLIENT_B], false, [2, 0, 0, 2, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
+            'range without rows' => [[], true, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
+        ];
+    }
+
+    /**
+     * @dataProvider seriesDataProvider
+     *
+     * @param list<array{McpAuthMethod, int|null, string|null, int}> $expectedKeys
+     */
+    public function testSeriesKeys(ApiUsageSeriesBy $seriesBy, array $expectedKeys): void
+    {
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3);
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_TWO, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 11, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 2);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 4);
+
+        $series = $this->finder->findSeries(filter: self::createFilter(), seriesBy: $seriesBy, limit: 10);
+
+        self::assertSame($expectedKeys, $series->keySeries->map(
+            static fn (ApiUsageKeySeries $keySeries): array => [$keySeries->credentialType, $keySeries->credentialId, $keySeries->credentialName, $keySeries->calls],
+        )->getValues());
+        self::assertSame([], $series->otherPoints->getValues());
+    }
+
+    /**
+     * @return array<string, array{ApiUsageSeriesBy, list<array{McpAuthMethod, int|null, string|null, int}>}>
+     */
+    public static function seriesDataProvider(): array
+    {
+        return [
+            'client' => [
+                ApiUsageSeriesBy::Client,
+                [[McpAuthMethod::PersonalAccessToken, null, self::TOKEN_A, 5], [McpAuthMethod::OAuth, null, self::CLIENT_B, 4]],
+            ],
+            'connection' => [
+                ApiUsageSeriesBy::Connection,
+                [
+                    [McpAuthMethod::OAuth, 20, self::CLIENT_B, 4],
+                    [McpAuthMethod::PersonalAccessToken, 10, self::TOKEN_A, 3],
+                    [McpAuthMethod::PersonalAccessToken, 11, self::TOKEN_A, 2],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider otherPointsDataProvider
+     *
+     * @param list<array{string, int}> $expectedOtherPoints
+     */
+    public function testKeysOverTheLimitAreSummedInTheOtherPoints(int $keys, array $expectedOtherPoints): void
+    {
+        foreach (range(0, $keys - 1) as $index) {
+            $this->insertRow(
+                hour: self::createHour(2),
+                userId: self::USER_ONE,
+                credentialType: McpAuthMethod::PersonalAccessToken,
+                credentialId: 100 + $index,
+                credentialName: sprintf('Token %02d', $index),
+                operation: self::TOOL_A,
+                calls: 20 - $index,
+            );
+        }
+
+        $series = $this->finder->findSeries(filter: self::createFilter(), seriesBy: ApiUsageSeriesBy::Connection, limit: 10);
+
+        self::assertCount(min($keys, 10), $series->keySeries);
+        self::assertSame(100, $series->keySeries->first()->credentialId);
+        self::assertSame([['2026-11-10 02:00', 20]], self::toPointPairs($series->keySeries->first()->points->getValues()));
+        self::assertSame($expectedOtherPoints, self::toPointPairs($series->otherPoints->getValues()));
+    }
+
+    /**
+     * @return array<string, array{int, list<array{string, int}>}>
+     */
+    public static function otherPointsDataProvider(): array
+    {
+        return [
+            '11 keys' => [11, [['2026-11-10 02:00', 10]]],
+            '10 keys' => [10, []],
+        ];
+    }
+
+    public function testDaySegmentsMakeLocalDays(): void
+    {
+        $this->insertRow(hour: self::createHour(-2), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 1);
+        $this->insertRow(hour: self::createHour(-1), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 4);
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 2);
+        $filter = new ApiUsageHourlyFilter(channel: ApiLogChannel::Mcp, from: self::createHour(-2), until: self::createHour(23));
+
+        $oneOffset = $this->finder->findSeries(
+            filter: $filter,
+            seriesBy: ApiUsageSeriesBy::Connection,
+            limit: 10,
+            daySegments: [new ApiUsageDaySegment(from: self::createHour(-1), until: self::createHour(23), utcOffsetSeconds: 3_600)],
+        );
+        $twoOffsets = $this->finder->findSeries(
+            filter: $filter,
+            seriesBy: ApiUsageSeriesBy::Connection,
+            limit: 10,
+            daySegments: [
+                new ApiUsageDaySegment(from: self::createHour(-2), until: self::createHour(1), utcOffsetSeconds: 7_200),
+                new ApiUsageDaySegment(from: self::createHour(1), until: self::createHour(23), utcOffsetSeconds: 3_600),
+            ],
+        );
+
+        self::assertSame([['2026-11-09 23:00', 6]], self::toPointPairs($oneOffset->keySeries->first()->points->getValues()));
+        self::assertSame([['2026-11-09 22:00', 7]], self::toPointPairs($twoOffsets->keySeries->first()->points->getValues()));
+    }
+
+    public function testUserRows(): void
+    {
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_TWO, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 2);
+        $this->insertRow(hour: self::createHour(7), userId: self::USER_THREE, credentialType: McpAuthMethod::OAuth, credentialId: 21, credentialName: self::CLIENT_B, operation: null, denied: 2);
+        $this->insertRow(hour: self::createHour(8), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: null, denied: 1);
+        $this->insertRow(hour: self::createHour(-20), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 7);
+        $filter = self::createFilter();
+        $previousFilter = $filter->withRange(self::createHour(-24), self::createHour(0));
+
+        $rows = $this->finder->findUserRows(filter: $filter, previousFilter: $previousFilter, limit: 10);
+        $limitedRows = $this->finder->findUserRows(filter: $filter, previousFilter: $previousFilter, limit: 1);
+
+        self::assertSame(
+            [[self::USER_ONE, 3, 7, '2026-11-10 05:10'], [self::USER_TWO, 2, 0, '2026-11-10 06:10']],
+            $rows->map(static fn (ApiUsageUserRow $row): array => [$row->userId, $row->calls, $row->previousCalls, $row->lastUsedAt->format(self::DATETIME_FORMAT)])->getValues(),
+        );
+        self::assertCount(1, $limitedRows);
+    }
+
+    public function testToolRows(): void
+    {
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3, durationMsSum: 30, durationMsMax: 20);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 1, durationMsSum: 10, durationMsMax: 10);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_TWO, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_B, calls: 2, durationMsSum: 50, durationMsMax: 40);
+        $this->insertRow(hour: self::createHour(7), authFailures: 3);
+
+        $rows = $this->finder->findToolRows(filter: self::createFilter(), limit: 10);
+
+        self::assertSame(
+            [[self::TOOL_A, 4, 10, 20], [self::TOOL_B, 2, 25, 40]],
+            $rows->map(static fn (ApiUsageToolRow $row): array => [$row->operation, $row->calls, $row->durationMsAvg, $row->durationMsMax])->getValues(),
+        );
+    }
+
+    public function testClientAndConnectionRows(): void
+    {
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3, countries: [['SK', 3], [null, 2]]);
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_TWO, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 11, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 2);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 4, countries: [['CZ', 5], ['SK', 1]]);
+        $this->insertRow(hour: self::createHour(7), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_B, calls: 1, countries: [['SK', 6], [null, 9]]);
+        $this->insertRow(hour: self::createHour(9), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: null, denied: 1);
+        $this->insertRow(hour: self::createHour(8), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 22, credentialName: self::CLIENT_B, operation: null, denied: 2);
+
+        $clientRows = $this->finder->findClientRows(filter: self::createFilter(), limit: 10);
+        $limitedClientRows = $this->finder->findClientRows(filter: self::createFilter(), limit: 1);
+        $connectionRows = $this->finder->findConnectionRows(new ApiUsageHourlyFilter(
+            channel: ApiLogChannel::Mcp,
+            from: self::createHour(0),
+            until: self::createHour(24),
+            userId: self::USER_ONE,
+        ));
+
+        self::assertSame(
+            [[McpAuthMethod::OAuth, self::CLIENT_B, 2, 1, 5], [McpAuthMethod::PersonalAccessToken, self::TOKEN_A, 2, 2, 5]],
+            $clientRows->map(static fn (ApiUsageClientRow $row): array => [$row->credentialType, $row->credentialName, $row->connections, $row->users, $row->calls])->getValues(),
+        );
+        self::assertCount(1, $limitedClientRows);
+        self::assertSame(
+            [
+                [McpAuthMethod::OAuth, 20, 5, ['SK', 'CZ'], '2026-11-10 07:10'],
+                [McpAuthMethod::PersonalAccessToken, 10, 3, ['SK'], '2026-11-10 05:10'],
+                [McpAuthMethod::OAuth, 22, 0, [], null],
+            ],
+            $connectionRows->map(static fn (ApiUsageConnectionRow $row): array => [$row->credentialType, $row->credentialId, $row->calls, $row->countries, $row->lastUsedAt?->format(self::DATETIME_FORMAT)])->getValues(),
+        );
+    }
+
+    public function testConnectionHistoriesKeepEveryConnectionApart(): void
+    {
+        $this->insertRow(hour: self::createHour(1), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 2, countries: [['SK', 2], [null, 1]], asns: [['13335', 2], [null, 1]], userAgentFamilies: [['claude-code', 3]]);
+        $this->insertRow(hour: self::createHour(1), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_B, calls: 1);
+        $this->insertRow(hour: self::createHour(2), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, limited: 2);
+        $this->insertRow(hour: self::createHour(3), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: null, denied: 4);
+        $this->insertRow(hour: self::createHour(4), userId: self::USER_TWO, credentialType: McpAuthMethod::OAuth, credentialId: 10, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 5, countries: [['CZ', 5]], asns: [['1', 5]], userAgentFamilies: [['curl', 5]]);
+        $this->insertRow(hour: self::createHour(-30), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 1);
+        $credentials = new ArrayCollection([
+            self::createCredential(McpAuthMethod::PersonalAccessToken, 10),
+            self::createCredential(McpAuthMethod::OAuth, 10),
+            self::createCredential(McpAuthMethod::PersonalAccessToken, 99),
+        ]);
+
+        $histories = $this->finder->findConnectionHistories(
+            channel: ApiLogChannel::Mcp,
+            credentials: $credentials,
+            from: self::createHour(0),
+            until: self::createHour(24),
+            operations: [self::TOOL_A],
+        );
+        $firstHours = $this->finder->findFirstHours(channel: ApiLogChannel::Mcp, credentials: $credentials);
+
+        $tokenHistory = $histories->get(ApiLogCredential::createKey(type: McpAuthMethod::PersonalAccessToken, id: 10));
+        self::assertNotNull($tokenHistory);
+        self::assertSame(
+            [['2026-11-10 01:00', 3, [self::TOOL_A => 2], 0], ['2026-11-10 02:00', 0, [], 2]],
+            self::toHourTuples($tokenHistory->hours),
+        );
+        self::assertSame(['SK', null], $tokenHistory->countries);
+        self::assertSame([13_335, null], $tokenHistory->asns);
+        self::assertSame(['claude-code'], $tokenHistory->userAgentFamilies);
+
+        $oauthHistory = $histories->get(ApiLogCredential::createKey(type: McpAuthMethod::OAuth, id: 10));
+        self::assertNotNull($oauthHistory);
+        self::assertSame([['2026-11-10 04:00', 5, [self::TOOL_A => 5], 0]], self::toHourTuples($oauthHistory->hours));
+        self::assertSame(['CZ'], $oauthHistory->countries);
+        self::assertSame([1], $oauthHistory->asns);
+        self::assertSame(['curl'], $oauthHistory->userAgentFamilies);
+
+        $emptyHistory = $histories->get(ApiLogCredential::createKey(type: McpAuthMethod::PersonalAccessToken, id: 99));
+        self::assertNotNull($emptyHistory);
+        self::assertSame([[], [], [], []], [$emptyHistory->hours, $emptyHistory->countries, $emptyHistory->asns, $emptyHistory->userAgentFamilies]);
+
+        $firstHourValues = array_map(static fn (DateTimeImmutable $hour): string => $hour->format(self::DATETIME_FORMAT), $firstHours);
+        ksort($firstHourValues);
+        self::assertSame(
+            [
+                ApiLogCredential::createKey(type: McpAuthMethod::OAuth, id: 10) => '2026-11-10 04:00',
+                ApiLogCredential::createKey(type: McpAuthMethod::PersonalAccessToken, id: 10) => '2026-11-08 18:00',
+            ],
+            $firstHourValues,
+        );
+    }
+
+    private function insertTotalsRows(): void
+    {
+        $this->insertRow(hour: self::createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3, writes: 1, errors: 1);
+        $this->insertRow(hour: self::createHour(6), userId: self::USER_TWO, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_B, calls: 2);
+        $this->insertRow(hour: self::createHour(7), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 21, credentialName: self::CLIENT_B, operation: null, denied: 2);
+        $this->insertRow(hour: self::createHour(8), authFailures: 4, unknownTokenFailures: 3);
+    }
+
+    /**
+     * @param list<array{string|null, int}> $countries
+     * @param list<array{string|null, int}> $asns
+     * @param list<array{string, int}> $userAgentFamilies
+     */
+    private function insertRow(
+        DateTimeImmutable $hour,
+        ?int $userId = null,
+        ?McpAuthMethod $credentialType = null,
+        ?int $credentialId = null,
+        ?string $credentialName = null,
+        ?string $operation = null,
+        int $calls = 0,
+        int $writes = 0,
+        int $errors = 0,
+        int $denied = 0,
+        int $limited = 0,
+        int $authFailures = 0,
+        int $unknownTokenFailures = 0,
+        int $durationMsSum = 0,
+        int $durationMsMax = 0,
+        array $countries = [],
+        array $asns = [],
+        array $userAgentFamilies = [],
+    ): void {
+        $breakdown = self::getContainer()->get(Serializer::class)->toArray(new ApiUsageBreakdown(
+            countries: self::toValueCounts($countries),
+            asns: self::toValueCounts($asns),
+            userAgentFamilies: self::toValueCounts($userAgentFamilies),
+        ));
+        $row = new ApiUsageHourly()
+            ->setHour($hour)
+            ->setChannel(ApiLogChannel::Mcp)
+            ->setSubjectType(is_int($userId) ? ApiLogSubjectType::User : null)
+            ->setSubjectId($userId)
+            ->setCredentialType($credentialType)
+            ->setCredentialId($credentialId)
+            ->setCredentialName($credentialName)
+            ->setOperation($operation)
+            ->setCalls($calls)
+            ->setWrites($writes)
+            ->setErrors($errors)
+            ->setDenied($denied)
+            ->setLimited($limited)
+            ->setAuthFailures($authFailures)
+            ->setUnknownTokenFailures($unknownTokenFailures)
+            ->setDurationMsSum($durationMsSum)
+            ->setDurationMsMax($durationMsMax)
+            ->setBreakdown($breakdown)
+            ->setLastSeenAt($hour->modify('+10 minutes'));
+        $this->entityManager->persist($row);
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+    }
+
+    private static function createHour(int $hours): DateTimeImmutable
+    {
+        return new DateTimeImmutable(self::DAY, new DateTimeZone('UTC'))->modify(sprintf('%+d hours', $hours));
+    }
+
+    private static function createFilter(): ApiUsageHourlyFilter
+    {
+        return new ApiUsageHourlyFilter(channel: ApiLogChannel::Mcp, from: self::createHour(0), until: self::createHour(24));
+    }
+
+    private static function createCredential(McpAuthMethod $type, int $id): ApiLogCredential
+    {
+        return new ApiLogCredential(type: $type, id: $id, name: 'Connection', clientId: null);
+    }
+
+    /**
+     * @param list<array{string|null, int}> $pairs
+     *
+     * @return list<ApiUsageValueCount>
+     */
+    private static function toValueCounts(array $pairs): array
+    {
+        return array_map(static fn (array $pair): ApiUsageValueCount => new ApiUsageValueCount(value: $pair[0], count: $pair[1]), $pairs);
+    }
+
+    /**
+     * @param list<ApiUsagePoint> $points
+     *
+     * @return list<array{string, int}>
+     */
+    private static function toPointPairs(array $points): array
+    {
+        return array_map(
+            static fn (ApiUsagePoint $point): array => [$point->at->setTimezone(new DateTimeZone('UTC'))->format(self::DATETIME_FORMAT), $point->calls],
+            $points,
+        );
+    }
+
+    /**
+     * @param list<ApiUsageConnectionHour> $hours
+     *
+     * @return list<array{string, int, array<string, int>, int}>
+     */
+    private static function toHourTuples(array $hours): array
+    {
+        return array_map(
+            static fn (ApiUsageConnectionHour $hour): array => [$hour->hour->format(self::DATETIME_FORMAT), $hour->calls, $hour->operationCalls, $hour->limited],
+            $hours,
+        );
+    }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Handler;
 
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolAccessRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
@@ -11,6 +12,8 @@ use AnzuSystems\CommonBundle\Mcp\Log\McpToolCallLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteConfirmation;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWriteRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\ExampleWritePreviewResponse;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
@@ -18,11 +21,13 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWriteTool;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\ClientCapabilities;
 use Mcp\Schema\Enum\ProtocolVersion;
+use Mcp\Schema\Implementation;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Result\InputRequiredResult;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\Session;
+use Mcp\Server\Stateless\RequestMeta;
 
 final class McpToolReferenceHandlerConfirmationTest extends AbstractMcpToolReferenceHandlerTestCase
 {
@@ -76,6 +81,36 @@ final class McpToolReferenceHandlerConfirmationTest extends AbstractMcpToolRefer
         self::assertSame(self::USER_ID, $this->logRecords[0]['context']['userId']);
         self::assertSame(self::TITLE, $this->logRecords[0]['context']['params'][self::TITLE_FIELD]);
         self::assertArrayHasKey('durationMs', $this->logRecords[0]['context']);
+    }
+
+    public function testRoundOneIsSentToTheApiLogAsAConfirmation(): void
+    {
+        $handler = $this->createWriteHandler(apiLogEnabled: true);
+        $session = new Session(new InMemorySessionStore());
+        $session->set(RequestMeta::class, self::createRequestMeta(
+            new ClientCapabilities(elicitationForm: true),
+            new Implementation(self::CLIENT_NAME, self::CLIENT_VERSION),
+        ));
+
+        $result = $this->callWriteTool($handler, self::WRITE_ARGUMENTS + [
+            self::SESSION_ARGUMENT => $session,
+            self::REQUEST_ARGUMENT => new CallToolRequest(ExampleWriteTool::NAME, self::WRITE_ARGUMENTS),
+        ]);
+
+        self::assertInstanceOf(InputRequiredResult::class, $result);
+        self::assertSame([], $this->insertedDocuments);
+        $records = $this->getSentApiLogRecords();
+        self::assertCount(1, $records);
+        self::assertSame(ApiLogEvent::Confirmation->value, $records[0][ApiLog::FIELD_EVENT]);
+        self::assertSame(ApiLogOutcome::Confirmation->value, $records[0][ApiLog::FIELD_OUTCOME]);
+        self::assertSame(ExampleWriteTool::NAME, $records[0][ApiLog::FIELD_OPERATION]);
+        self::assertTrue($records[0][ApiLog::FIELD_WRITE]);
+        self::assertSame(
+            [ApiLog::KEY_NAME => self::CLIENT_NAME, ApiLog::KEY_VERSION => self::CLIENT_VERSION],
+            $records[0][ApiLog::FIELD_CLIENT],
+        );
+        self::assertNull($records[0][ApiLog::FIELD_RESPONSE_BYTES]);
+        self::assertNull($records[0][ApiLog::FIELD_ERROR_CODE]);
     }
 
     public function testAcceptedConfirmationChecksThePreviewAgainAndWrites(): void

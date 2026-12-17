@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Mcp\Handler;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolArgumentsInputException;
 use AnzuSystems\CommonBundle\Mcp\Log\McpToolCallLogger;
 use AnzuSystems\CommonBundle\Mcp\Security\McpToolAccessChecker;
+use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Capability\RegistryInterface;
 use Mcp\Exception\ToolNotFoundException;
@@ -52,16 +53,19 @@ final readonly class StrictToolArgumentsRequestHandler implements RequestHandler
             $this->findUnknownArguments($request),
             $allowedArguments,
         )->getMessage();
+        $result = McpToolReferenceHandler::createErrorResult($message);
         // A value under an unknown name can be anything, so only its name goes to the log, in the error.
         $this->toolCallLogger->logCall(
             toolName: $request->name,
             params: array_intersect_key($request->arguments, array_flip($allowedArguments)),
             error: $message,
+            errorCode: McpToolErrorCode::InvalidInput,
             durationMs: self::NO_DURATION_MS,
+            result: $result,
             session: $session,
         );
 
-        return new Response($request->getId(), McpToolReferenceHandler::createErrorResult($message));
+        return new Response($request->getId(), $result);
     }
 
     /**

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Mcp\Model\Decorator;
 
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Attribute\McpField;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawArrayHandler;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
+use MongoDB\BSON\UTCDateTime;
 
 final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
 {
@@ -81,5 +83,24 @@ final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
     #[Serialize]
     public ?string $error {
         get => $this->readTruncated($this->document, McpLogger::FIELD_ERROR);
+    }
+
+    public static function createFromApiLog(ApiLog $apiLog): self
+    {
+        return new self([
+            McpLogger::FIELD_DATETIME => new UTCDateTime($apiLog->datetime),
+            McpLogger::FIELD_LEVEL_NAME => null === $apiLog->error ? McpLogger::LEVEL_NAME_INFO : McpLogger::LEVEL_NAME_ERROR,
+            McpLogger::FIELD_TOOL => $apiLog->operation,
+            McpLogger::FIELD_PARAMS => $apiLog->params ?? [],
+            McpLogger::FIELD_USER_ID => $apiLog->userId,
+            McpLogger::FIELD_CLIENT => $apiLog->client?->name,
+            McpLogger::FIELD_CONNECTION_AUTH_METHOD => $apiLog->credential?->type->value,
+            McpLogger::FIELD_CONNECTION_ID => $apiLog->credential?->id,
+            McpLogger::FIELD_CONNECTION_CLIENT_ID => $apiLog->credential?->clientId,
+            McpLogger::FIELD_CONNECTION_CLIENT_NAME => $apiLog->credential?->name,
+            McpLogger::FIELD_CONTEXT_ID => $apiLog->contextId,
+            McpLogger::FIELD_DURATION_MS => $apiLog->durationMs,
+            McpLogger::FIELD_ERROR => $apiLog->error,
+        ]);
     }
 }

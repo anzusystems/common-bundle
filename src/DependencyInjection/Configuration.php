@@ -24,6 +24,7 @@ use AnzuSystems\CommonBundle\AnzuTap\Transformer\Node\XRemoveTransformer;
 use AnzuSystems\CommonBundle\AnzuTap\TransformerProvider\AnzuTapMarkNodeTransformerProvider;
 use AnzuSystems\CommonBundle\AnzuTap\TransformerProvider\AnzuTapNodeTransformerProvider;
 use AnzuSystems\CommonBundle\ApiFilter\ApiQueryMongo;
+use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
 use AnzuSystems\CommonBundle\Exception\Handler\AccessDeniedExceptionHandler;
 use AnzuSystems\CommonBundle\Exception\Handler\AppReadOnlyModeExceptionHandler;
 use AnzuSystems\CommonBundle\Exception\Handler\DefaultExceptionHandler;
@@ -37,6 +38,7 @@ use AnzuSystems\CommonBundle\HealthCheck\Module\MongoModule;
 use AnzuSystems\CommonBundle\HealthCheck\Module\MysqlModule;
 use AnzuSystems\CommonBundle\HealthCheck\Module\OpCacheModule;
 use AnzuSystems\CommonBundle\HealthCheck\Module\RedisModule;
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Security\PermissionConfig;
 use AnzuSystems\CommonBundle\Serializer\Exception\SerializerExceptionHandler;
@@ -122,6 +124,7 @@ final class Configuration implements ConfigurationInterface
                 ->append($this->addErrorsSection())
                 ->append($this->addLogSection())
                 ->append($this->addMcpSection())
+                ->append($this->addApiLogSection())
                 ->append($this->addHealthCheckSection())
                 ->append($this->addPermissionsSection())
                 ->append($this->addJobsSection())
@@ -406,6 +409,38 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('add_to_health_check')->defaultFalse()->end()
                     ->end()
                 ->end()
+            ->end()
+        ;
+    }
+
+    private function addApiLogSection(): NodeDefinition
+    {
+        return new TreeBuilder('api_log')->getRootNode()
+            ->addDefaultsIfNotSet()
+            ->children()
+                // prepend() processes this config before env placeholders exist, so a booleanNode refuses %env(bool:…)%.
+                ->scalarNode('enabled')->defaultFalse()->end()
+                ->arrayNode('mongo')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('uri')->defaultNull()->end()
+                        ->scalarNode('username')->defaultNull()->end()
+                        ->scalarNode('password')->defaultNull()->end()
+                        ->scalarNode('database')->defaultNull()->end()
+                        ->scalarNode('ssl')->defaultNull()->end()
+                    ->end()
+                ->end()
+                ->scalarNode('collection')->defaultValue(ApiLog::COLLECTION_NAME)->end()
+                ->scalarNode('usage_hourly_entity_class')
+                    ->defaultNull()
+                    ->validate()
+                        ->ifTrue(static fn (?string $entityClass): bool => is_string($entityClass) && false === is_a(object_or_class: $entityClass, class: AbstractApiUsageHourly::class, allow_string: true))
+                        ->thenInvalid('Invalid api_log usage_hourly_entity_class "%s".')
+                    ->end()
+                ->end()
+                // A shorter retention would delete hours that --from can still recompute.
+                ->integerNode('usage_hourly_retention_days')->defaultNull()->min(ApiLog::RETENTION_DAYS)->end()
+                ->scalarNode('rejected_request_rate_limiter')->defaultNull()->end()
             ->end()
         ;
     }

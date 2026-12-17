@@ -23,6 +23,9 @@ anzu_systems_common:
 
 You can use [LoggerAwareRequest](https://github.com/anzusystems/common-bundle/blob/main/src/Traits/LoggerAwareRequest.php) which logs each external http request send through `loggedRequest` method.
 
+A route whose request body carries a secret (a token, a password) calls `AuditLogResourceHelper::excludeContentFromLogs($request)`.
+The app log of an exception and the audit log then keep the `content` of the request empty; the other fields stay.
+
 ### Journal logs
 
 Common Bundle registers journal channel for Monolog logger. Each time you use monolog as `LoggerInterface $journalLogger`, logs are stored in Mongo collection `appLogs`.

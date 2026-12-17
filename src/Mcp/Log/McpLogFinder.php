@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Mcp\Log;
 
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
 use AnzuSystems\CommonBundle\Mcp\Model\Decorator\AbstractMcpLogDecorator;
@@ -37,6 +39,8 @@ final readonly class McpLogFinder
         private McpLogRepository $mcpLogRepository,
         private McpDateWindowResolver $dateWindowResolver,
         private McpContextIdResolver $contextIdResolver,
+        private ApiLogRepository $apiLogRepository,
+        private bool $apiLogEnabled,
     ) {
     }
 
@@ -90,7 +94,23 @@ final readonly class McpLogFinder
         return new McpLogsByContextResult(
             auditLogs: $this->decorate($this->auditLogRepository->findLatestByContextId(contextId: $contextId, from: $from, limit: self::LIMIT_MAX), McpAuditLogDecorator::class),
             appLogs: $this->decorate($this->journalLogRepository->findLatestByContextId(contextId: $contextId, from: $from, limit: self::LIMIT_MAX), McpAppLogDecorator::class),
-            mcpToolCalls: $this->decorate($this->mcpLogRepository->findLatestByContextId(contextId: $contextId, from: $from, limit: self::LIMIT_MAX), McpToolCallLogDecorator::class),
+            mcpToolCalls: $this->findToolCallsByContextId(contextId: $contextId, from: $from),
+        );
+    }
+
+    /**
+     * @return Collection<int, McpToolCallLogDecorator>
+     */
+    private function findToolCallsByContextId(string $contextId, DateTimeImmutable $from): Collection
+    {
+        if ($this->apiLogEnabled) {
+            return $this->apiLogRepository->findAllToolCallsByContextId(contextId: $contextId, from: $from, limit: self::LIMIT_MAX)
+                ->map(static fn (ApiLog $apiLog): McpToolCallLogDecorator => McpToolCallLogDecorator::createFromApiLog($apiLog));
+        }
+
+        return $this->decorate(
+            $this->mcpLogRepository->findLatestByContextId(contextId: $contextId, from: $from, limit: self::LIMIT_MAX),
+            McpToolCallLogDecorator::class,
         );
     }
 

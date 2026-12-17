@@ -28,6 +28,7 @@ use AnzuSystems\CommonBundle\AnzuTap\Transformer\Node\XRemoveTransformer;
 use AnzuSystems\CommonBundle\AnzuTap\Transformer\Node\XSkipTransformer;
 use AnzuSystems\CommonBundle\AnzuTap\TransformerProvider\AnzuTapMarkNodeTransformerProvider;
 use AnzuSystems\CommonBundle\AnzuTap\TransformerProvider\AnzuTapNodeTransformerProvider;
+use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
 use AnzuSystems\CommonBundle\Command\CreateMcpLogCollectionCommand;
 use AnzuSystems\CommonBundle\Command\SyncBaseUsersCommand;
 use AnzuSystems\CommonBundle\Controller\DebugController;
@@ -39,6 +40,9 @@ use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
 use AnzuSystems\CommonBundle\Doctrine\Query\AST\DateTime\Year;
 use AnzuSystems\CommonBundle\Doctrine\Query\AST\Numeric\Rand;
 use AnzuSystems\CommonBundle\Doctrine\Query\AST\String\Field;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
 use AnzuSystems\CommonBundle\Domain\Job\JobRunner;
 use AnzuSystems\CommonBundle\Domain\Job\Processor\AbstractJobProcessor;
 use AnzuSystems\CommonBundle\Domain\PermissionGroup\PermissionGroupFacade;
@@ -66,6 +70,7 @@ use AnzuSystems\CommonBundle\HealthCheck\Module\MysqlModule;
 use AnzuSystems\CommonBundle\HealthCheck\Module\OpCacheModule;
 use AnzuSystems\CommonBundle\HealthCheck\Module\RedisModule;
 use AnzuSystems\CommonBundle\Helper\StringHelper;
+use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
 use AnzuSystems\CommonBundle\Log\Factory\LogContextFactory;
 use AnzuSystems\CommonBundle\Log\LogFacade;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
@@ -73,6 +78,7 @@ use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
 use AnzuSystems\CommonBundle\Mcp\Attribute\AsMcpTool;
 use AnzuSystems\CommonBundle\Mcp\Controller\McpController;
 use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpHostRouteListener;
+use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Handler\FilterPromptsListRequestHandler;
 use AnzuSystems\CommonBundle\Mcp\Handler\FilterToolsListRequestHandler;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
@@ -83,6 +89,7 @@ use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteDependencyProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpHostChecker;
 use AnzuSystems\CommonBundle\Mcp\Security\McpPreviewHashReservation;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteConfirmation;
+use AnzuSystems\CommonBundle\Messenger\Message\ApiLogMessage;
 use AnzuSystems\CommonBundle\Messenger\Message\AuditLogMessage;
 use AnzuSystems\CommonBundle\Messenger\Message\JournalLogMessage;
 use AnzuSystems\CommonBundle\Request\ValueResolver\ApiFilterParamValueResolver;
@@ -93,6 +100,7 @@ use AnzuSystems\CommonBundle\Serializer\Exception\SerializerExceptionHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\GeolocationHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\McpDateTimeHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawArrayHandler;
+use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawObjectHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\UuidArrayHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\ValueObjectHandler;
 use AnzuSystems\CommonBundle\Serializer\Service\BsonConverter;
@@ -225,6 +233,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
                 'routing' => [
                     JournalLogMessage::class => $messengerTransport['name'],
                     AuditLogMessage::class => $messengerTransport['name'],
+                    ApiLogMessage::class => $messengerTransport['name'],
                 ],
             ],
         ]);
@@ -241,7 +250,12 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $this->loadSettings($container);
         $this->loadHealthCheck($container);
         $this->loadErrors($container);
+        $container->setParameter(
+            ApiLogCollector::ENABLED_PARAM,
+            $this->processedConfig['logs']['enabled'] ? $this->processedConfig['api_log']['enabled'] : false,
+        );
         $this->loadLogs($loader, $container);
+        $this->loadApiUsage($loader, $container);
         $this->loadMcp($loader, $container);
         $this->loadAnzuSerializer($container);
         $this->loadPermissions($container);
@@ -576,6 +590,66 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             '$readRole' => $logs['read_role'],
         ]);
         $container->setDefinition(LogController::class, $definition);
+
+        $this->loadApiLog($container);
+    }
+
+    private function loadApiLog(ContainerBuilder $container): void
+    {
+        $apiLog = $this->processedConfig['api_log'];
+        $mongo = $this->resolveMongoFromJournal($apiLog['mongo']);
+
+        $clientDefinition = new Definition(MongoDB\Client::class);
+        $clientDefinition->setArgument('$uri', $mongo['uri']);
+        $clientDefinition->setArgument('$uriOptions', [
+            'username' => $mongo['username'],
+            'password' => $mongo['password'],
+            'ssl' => $mongo['ssl'],
+        ]);
+        $container->setDefinition('anzu_mongo_api_log_client', $clientDefinition);
+        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_client', type: MongoDB\Client::class, name: '$apiLogClient');
+
+        $databaseDefinition = new Definition(MongoDB\Database::class);
+        $databaseDefinition->setFactory([new Reference('anzu_mongo_api_log_client'), 'selectDatabase']);
+        $databaseDefinition->setArgument('$databaseName', $mongo['database']);
+        $container->setDefinition('anzu_mongo_api_log_database', $databaseDefinition);
+        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_database', type: MongoDB\Database::class, name: '$apiLogDatabase');
+
+        $collectionDefinition = new Definition(MongoDB\Collection::class);
+        $collectionDefinition->setFactory([new Reference('anzu_mongo_api_log_client'), 'selectCollection']);
+        $collectionDefinition->setArgument('$databaseName', $mongo['database']);
+        $collectionDefinition->setArgument('$collectionName', $apiLog['collection']);
+        $container->setDefinition('anzu_mongo_api_log_collection', $collectionDefinition);
+        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_collection', type: MongoDB\Collection::class, name: '$apiLogCollection');
+
+        $container
+            ->getDefinition(CreateApiLogCollectionCommand::class)
+            ->replaceArgument('$apiLogCollectionName', $apiLog['collection']);
+    }
+
+    private function loadApiUsage(LoaderInterface $loader, ContainerBuilder $container): void
+    {
+        $entityClass = $this->processedConfig['api_log']['usage_hourly_entity_class'];
+        if (false === is_string($entityClass)) {
+            return;
+        }
+        if (false === $this->processedConfig['logs']['enabled']) {
+            throw new LogicException('The "api_log.usage_hourly_entity_class" option requires the "logs" config section to be enabled.');
+        }
+
+        $loader->load('api_usage.php');
+
+        $container
+            ->getDefinition(ApiUsageHourlyRepository::class)
+            ->replaceArgument('$entityClass', $entityClass);
+
+        $container
+            ->getDefinition(ApiUsageHourlyFactory::class)
+            ->replaceArgument('$entityClass', $entityClass);
+
+        $container
+            ->getDefinition(ApiUsageProcessFacade::class)
+            ->replaceArgument('$usageHourlyRetentionDays', $this->processedConfig['api_log']['usage_hourly_retention_days']);
     }
 
     private function prependMcp(ContainerBuilder $container): void
@@ -650,7 +724,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ->registerForAutoconfiguration(McpDeleteDependencyProviderInterface::class)
             ->addTag(AnzuSystemsCommonBundle::TAG_MCP_DELETE_DEPENDENCY_PROVIDER);
 
-        $mongo = $this->resolveMcpLogMongo();
+        $mongo = $this->resolveMongoFromJournal($mcp['logs']['mongo']);
         $clientDefinition = new Definition(MongoDB\Client::class);
         $clientDefinition->setArgument('$uri', $mongo['uri']);
         $clientDefinition->setArgument('$uriOptions', [
@@ -707,6 +781,14 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $container
             ->getDefinition(McpHostRouteListener::class)
             ->replaceArgument('$mcpPod', $mcp['pod']);
+
+        $rejectedRequestListener = $container
+            ->getDefinition(McpRejectedRequestListener::class)
+            ->replaceArgument('$routeName', sprintf(McpRejectedRequestListener::ROUTE_NAME_FORMAT, $serverName));
+        $rejectedRequestRateLimiter = $this->processedConfig['api_log']['rejected_request_rate_limiter'];
+        if (is_string($rejectedRequestRateLimiter)) {
+            $rejectedRequestListener->replaceArgument('$rejectedRequestRateLimiter', new Reference($rejectedRequestRateLimiter));
+        }
 
         $registryReference = new Reference(sprintf('mcp.server.%s.registry', $serverName));
         $container
@@ -785,9 +867,8 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         ]));
     }
 
-    private function resolveMcpLogMongo(): array
+    private function resolveMongoFromJournal(array $mongo): array
     {
-        $mongo = $this->processedConfig['mcp']['logs']['mongo'];
         $journalMongo = $this->processedConfig['logs']['journal']['mongo'] ?? [];
         foreach (['uri', 'username', 'password', 'database', 'ssl'] as $option) {
             $mongo[$option] ??= $journalMongo[$option] ?? null;
@@ -811,6 +892,12 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $container->setDefinition(
             RawArrayHandler::class,
             (new Definition(RawArrayHandler::class))
+                ->addTag(AnzuSystemsCommonBundle::TAG_SERIALIZER_HANDLER)
+        );
+        $container->setDefinition(
+            RawObjectHandler::class,
+            new Definition(RawObjectHandler::class)
+                ->setArgument('$rawArrayHandler', new Reference(RawArrayHandler::class))
                 ->addTag(AnzuSystemsCommonBundle::TAG_SERIALIZER_HANDLER)
         );
         $container->setDefinition(

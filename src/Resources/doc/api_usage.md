@@ -1,0 +1,135 @@
+API usage summary
+=================
+
+The hourly API usage summary is a MySQL table that the bundle computes from the `apiLogs` collection
+(see [API log](mcp.md#api-log)). Mongo keeps the records for `ApiLog::RETENTION_DAYS` (31 days); the summary keeps its
+rows as long as the host wants and answers the statistics without scanning the records.
+
+## Hourly API usage summary
+
+A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
+`hour, channel, subjectType, subjectId, credentialType, credentialId, operation`. A row is only inserted, never changed.
+
+| Field | Content |
+|---|---|
+| `hour` | start of the UTC hour |
+| `channel` | `ApiLogChannel` |
+| `subjectType`, `subjectId` | the owner (`user`); `null` for a rejected authentication without a known token |
+| `credentialType`, `credentialId` | the connection (`McpAuthMethod` and its id) |
+| `operation` | the tool; `null` for rows without a tool |
+| `credentialName`, `credentialClientId`, `clientName` | from the newest record of the hour |
+| `calls` | `toolCall` records |
+| `writes` | successful tool calls of write tools |
+| `confirmations` | `confirmation` records |
+| `errors`, `denied`, `limited` | tool calls by `outcome` (`error`, `denied`, `limited`) and `accessDenied` / `rateLimited` records |
+| `authFailures` | `authFailure` records except `missingToken` |
+| `unknownTokenFailures` | `authFailure` records with `malformedToken`, `unknownToken` or `legacyTokenRejected` |
+| `distinctIps` | distinct IP addresses of the hour |
+| `durationMsSum`, `durationMsMax`, `responseBytesSum` | of the tool calls |
+| `breakdown` | JSON of `ApiUsageBreakdown` |
+| `lastSeenAt` | the newest record of the hour |
+
+`breakdown` is `{countries: [{value, count}], asns: [{value, count}], userAgentFamilies: [{value, count}]}` with at most
+10, 10 and 5 values, sorted by `count`. `value: null` is a request without the `CF-IPCountry` or `X-Client-Asn` header;
+an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys.
+
+A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row.
+
+## Enabling
+
+1. Create the entity of the host. The table, the unique key and the indexes are part of the contract of the bundle:
+   ```php
+   use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
+   use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
+   use Doctrine\ORM\Mapping as ORM;
+
+   #[ORM\Entity(repositoryClass: ApiUsageHourlyRepository::class, readOnly: true)]
+   #[ORM\Table(name: 'api_usage_hourly')]
+   #[ORM\UniqueConstraint(name: 'UNIQ_hour_key', columns: ['hour', 'channel', 'subject_type', 'subject_id', 'credential_type', 'credential_id', 'operation'])]
+   #[ORM\Index(name: 'IDX_subjectType_subjectId_channel_hour', columns: ['subject_type', 'subject_id', 'channel', 'hour'])]
+   #[ORM\Index(name: 'IDX_credentialType_credentialId_channel_hour', columns: ['credential_type', 'credential_id', 'channel', 'hour'])]
+   class ApiUsageHourly extends AbstractApiUsageHourly
+   {
+   }
+   ```
+   `channel` comes before `hour` in both indexes because every query of the summary has `channel = ?`: the `hour`
+   ranges are read from the index, and the first hour of a connection is a loose index scan. The enum columns are
+   32 characters long so that the unique key fits into the 3 072 bytes of an InnoDB key.
+2. Point the bundle to it:
+   ```yaml
+   anzu_systems_common:
+       api_log:
+           usage_hourly_entity_class: App\Entity\ApiUsageHourly
+           usage_hourly_retention_days: 181
+   ```
+   Without `usage_hourly_entity_class` the bundle registers neither the summary, nor the recompute, nor the command. It
+   requires the `logs` section. `usage_hourly_retention_days` is at least `ApiLog::RETENTION_DAYS`; a shorter retention
+   would delete hours that `--from` can still recompute. Without it nothing is deleted.
+3. Map the `Entity` namespace of the bundle in Doctrine, as for the other mapped superclasses of the bundle, and
+   generate the migration with `doctrine:migrations:diff`. The `breakdown` column is plain `json`, the host registers
+   nothing for it.
+4. The reading queries use `JSON_TABLE`, so the database is MySQL 8.
+
+## Recompute
+
+```console
+$ bin/console anzu:api-usage:process
+$ bin/console anzu:api-usage:process --yesterday
+$ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
+```
+
+* Without options: the hours from the start of the hour two hours ago to the end of the current hour. The hours whose
+  summary changed are replaced in one transaction; an hour without a change stays. Then the command dispatches
+  `ApiUsageHoursProcessedEvent`.
+* `--yesterday`: the whole previous UTC day, hour by hour. After it the command deletes, in batches, the rows older than
+  the start of the UTC day `today − usage_hourly_retention_days`; without that option it deletes nothing.
+* `--from` and `--to`: whole UTC days, both included, at most `ApiLog::RETENTION_DAYS` back. Use it to fill the summary
+  after `api_log.enabled` was turned on. It does not delete and dispatches no event.
+* `--yesterday` together with `--from` or `--to`, `--to` before `--from`, or a day older than 31 days is `INVALID`.
+
+Every run takes the `ResourceLocker` lock `api_usage_process` without waiting and renews it before each hour and after
+each batch of the cleanup. When another run holds it, the command logs a warning; without options it ends with
+`SUCCESS` (the next run comes in 10 minutes), with `--yesterday` or `--from`/`--to` with `FAILURE`, so a cron monitor
+shows the missed day.
+
+Add the command to `settings.unlocked_commands`: the lock of `CommandLockSubscriber` would otherwise share one lock
+between both cron lines and a manual run, and the second one would end with code 113 without a word. A suggested
+crontab runs the command every 10 minutes and once a day with `--yesterday` in a minute that is not a multiple of 10;
+both runs share the `api_usage_process` lock anyway.
+
+## Event
+
+`ApiUsageHoursProcessedEvent` comes after the recent hours were written and committed, still under the lock. It carries
+`from`, `until` and `groups`, the `ApiLogHourlyGroup` records of the window. An exception of a listener fails the
+command. A listener that runs long calls `ApiUsageProcessFacade::renewLock()` between its steps; `false` means another
+process took the lock over, and the listener stops.
+
+## Reading
+
+`ApiUsageHourlyFinder` reads the summary for an admin API. Each method takes an `ApiUsageHourlyFilter`: `channel`,
+the `from` and `until` hours, and optionally `userId` or one connection (`credentialType`, `credentialId`) or
+`credentialName`. `withRange()` gives the same filter for another range, such as the previous period.
+
+* `findTotals()`: `ApiUsageTotals` of the filter.
+* `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
+  sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
+  of each local day part) they are local days.
+* `findUserRows()`: the users with the most calls, with the calls of the previous period.
+* `findToolRows()`, `findClientRows()`: the tools and clients with the most calls.
+* `findConnectionRows()`: the connections of one user, with their countries.
+* `findConnectionHistories()`: the hours, countries, ASNs and User-Agent families of a batch of connections, for the
+  tools the caller names; keyed by `ApiLogCredential::getKey()`.
+* `findFirstHours()`: the first hour of each connection of a batch, keyed the same way.
+
+The caller sets the limits. The read models carry `#[Serialize]`, so an API returns them as they are.
+
+## User-Agent family
+
+`UserAgentFamilyResolver::resolve(?string $userAgent): string` gives the family of a User-Agent, lower case:
+
+* empty or `null` → `unknown`;
+* `compatible; Name/` → `name`;
+* starts with `Mozilla/` → `browser`;
+* otherwise the first token before `/` or a space.
+
+The recompute counts `breakdown.userAgentFamilies` with it.

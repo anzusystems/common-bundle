@@ -1,0 +1,581 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AnzuSystems\CommonBundle\Tests\Command;
+
+use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
+use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
+use AnzuSystems\CommonBundle\Event\ApiUsageHoursProcessedEvent;
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogConnectionOperation;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
+use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
+use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
+use AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly;
+use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
+use AnzuSystems\CommonBundle\Util\ResourceLocker;
+use AnzuSystems\SerializerBundle\Serializer;
+use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
+use Doctrine\ORM\EntityManagerInterface;
+use Redis;
+use RuntimeException;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Lock\Store\RedisStore;
+
+final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
+{
+    use ApiLogTestTrait;
+
+    private const string ANCHOR_HOUR = 'hour';
+    private const string ANCHOR_DAY = 'day';
+    private const string DAY_FORMAT = 'Y-m-d';
+    private const string HOUR_FORMAT = 'Y-m-d H:00:00';
+    private const string TOOL_A = 'tool_a';
+    private const string TOOL_B = 'tool_b';
+    private const int USER_ID = 1;
+    private const int OTHER_USER_ID = 2;
+    private const int CONNECTION_ID = 10;
+    private const string LISTENER_FAILURE = 'listener failed';
+
+    private EntityManagerInterface $entityManager;
+    private ?Closure $listener = null;
+    private ?LockInterface $otherLock = null;
+
+    protected function setUp(): void
+    {
+        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->entityManager->createQueryBuilder()
+            ->delete(ApiUsageHourly::class, 'row')
+            ->getQuery()
+            ->execute();
+        $this->entityManager->clear();
+        $this->clearApiLogs();
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->listener instanceof Closure) {
+            $this->getEventDispatcher()->removeListener(ApiUsageHoursProcessedEvent::class, $this->listener);
+            $this->listener = null;
+        }
+        $this->otherLock?->release();
+        $this->otherLock = null;
+    }
+
+    /**
+     * @dataProvider optionsDataProvider
+     *
+     * @param array<string, string|bool> $options
+     * @param list<string> $recordModifiers
+     * @param list<string> $expectedHourModifiers
+     */
+    public function testOptionsChooseTheRecomputedHours(
+        array $options,
+        string $anchor,
+        array $recordModifiers,
+        array $expectedHourModifiers,
+        string $expectedOutput,
+    ): void {
+        $anchorTime = self::createAnchor($anchor);
+        foreach ($recordModifiers as $modifier) {
+            $this->insertApiLogs($this->createToolCall($anchorTime->modify($modifier)));
+        }
+
+        $tester = $this->executeCommand(self::resolveOptions($options));
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertStringContainsString($expectedOutput, self::normalizeDisplay($tester));
+        self::assertSame(
+            array_map(static fn (string $modifier): string => $anchorTime->modify($modifier)->format(self::HOUR_FORMAT), $expectedHourModifiers),
+            array_map(static fn (AbstractApiUsageHourly $row): string => $row->getHour()->format(self::HOUR_FORMAT), $this->findRows()),
+        );
+    }
+
+    /**
+     * @return array<string, array{array<string, string|bool>, string, list<string>, list<string>, string}>
+     */
+    public static function optionsDataProvider(): array
+    {
+        return [
+            'recent hours' => [
+                [],
+                self::ANCHOR_HOUR,
+                ['-3 hours +1 minute', '-2 hours +1 minute', '-1 hour +1 minute', '+0 minutes'],
+                ['-2 hours +1 minute', '-1 hour +1 minute', '+0 minutes'],
+                'Recomputed 3 hourly API usage rows.',
+            ],
+            'yesterday' => [
+                ['--yesterday' => true],
+                self::ANCHOR_DAY,
+                ['-1 day +30 minutes', '-1 day +23 hours +30 minutes', '+0 minutes'],
+                ['-1 day +30 minutes', '-1 day +23 hours +30 minutes'],
+                'Recomputed 2 hourly API usage rows, deleted 0 expired rows.',
+            ],
+            'range of days' => [
+                ['--from' => '-3 days', '--to' => '-2 days'],
+                self::ANCHOR_DAY,
+                ['-3 days +1 hour', '-2 days +22 hours', '-1 day +1 hour'],
+                ['-3 days +1 hour', '-2 days +22 hours'],
+                'Recomputed 2 hourly API usage rows.',
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidOptionsDataProvider
+     *
+     * @param array<string, string|bool> $options
+     */
+    public function testInvalidOptionsAreRefused(array $options, string $expectedError): void
+    {
+        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour')));
+
+        $tester = $this->executeCommand(self::resolveOptions($options));
+
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
+        self::assertStringContainsString($expectedError, self::normalizeDisplay($tester));
+        self::assertSame([], $this->findRows());
+    }
+
+    /**
+     * @return array<string, array{array<string, string|bool>, string}>
+     */
+    public static function invalidOptionsDataProvider(): array
+    {
+        return [
+            'yesterday with a range' => [['--yesterday' => true, '--from' => '-1 day'], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
+            'only from' => [['--from' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'only to' => [['--to' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'to before from' => [['--from' => '-1 day', '--to' => '-2 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'from older than the retention' => [['--from' => '-32 days', '--to' => '-31 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'invalid day' => [['--from' => '2026-13-01', '--to' => '2026-13-01'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+        ];
+    }
+
+    public function testRepeatedRunReplacesOnlyTheChangedHour(): void
+    {
+        $hour = self::createAnchor(self::ANCHOR_HOUR);
+        $this->insertApiLogs(
+            $this->createToolCall($hour->modify('-2 hours +1 minute')),
+            $this->createToolCall($hour->modify('-1 hour +1 minute')),
+        );
+        $this->executeCommand([]);
+        $ids = $this->findRowIdsByHour();
+
+        $tester = $this->executeCommand([]);
+
+        self::assertStringContainsString('Recomputed 0 hourly API usage rows.', self::normalizeDisplay($tester));
+        self::assertSame($ids, $this->findRowIdsByHour());
+
+        $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +2 minutes')));
+        $tester = $this->executeCommand([]);
+
+        self::assertStringContainsString('Recomputed 1 hourly API usage rows.', self::normalizeDisplay($tester));
+        $newIds = $this->findRowIdsByHour();
+        $changedHour = $hour->modify('-1 hour')->format(self::HOUR_FORMAT);
+        $unchangedHour = $hour->modify('-2 hours')->format(self::HOUR_FORMAT);
+        self::assertSame($ids[$unchangedHour], $newIds[$unchangedHour]);
+        self::assertNotSame($ids[$changedHour], $newIds[$changedHour]);
+        self::assertSame([1, 2], array_map(static fn (AbstractApiUsageHourly $row): int => $row->getCalls(), $this->findRows()));
+    }
+
+    public function testCountersOfTheRecordsAreMappedToTheRow(): void
+    {
+        $hour = self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour');
+        $at = static fn (int $minutes): DateTimeImmutable => $hour->modify(sprintf('+%d minutes', $minutes));
+        $oldName = self::createConnection('Token old');
+        $newName = self::createConnection('Token new');
+        $write = $this->createToolCall(datetime: $at(1), connection: $oldName, write: true, durationMs: 10, responseBytes: 100, ip: '10.0.0.1');
+        $write->country = 'SK';
+        $apiLogs = [
+            $write,
+            $this->createToolCall(datetime: $at(2), connection: $newName, durationMs: 30, responseBytes: 50, ip: '10.0.0.2'),
+            $this->createToolCall(datetime: $at(3), connection: $newName, write: true, durationMs: 5, outcome: ApiLogOutcome::Error),
+            $this->createToolCall(datetime: $at(4), connection: $newName, outcome: ApiLogOutcome::Denied),
+            $this->createToolCall(datetime: $at(5), connection: $newName, outcome: ApiLogOutcome::Limited),
+            $this->createConfirmation($at(6), $newName),
+            $this->createApiLog(datetime: $at(7), event: ApiLogEvent::AccessDenied, outcome: ApiLogOutcome::Denied, userId: self::USER_ID, connection: $newName),
+            $this->createApiLog(datetime: $at(8), event: ApiLogEvent::RateLimited, outcome: ApiLogOutcome::Limited, userId: self::USER_ID, connection: $newName),
+            $this->createAuthFailure($at(9), 'unknownToken'),
+            $this->createAuthFailure($at(10), 'unknownToken'),
+            $this->createAuthFailure($at(11), 'malformedToken'),
+            $this->createAuthFailure($at(12), 'revokedToken'),
+            $this->createAuthFailure($at(13), 'missingToken'),
+            $this->createConnectionEvent($at(14), $newName),
+            $this->createAuthFailure($hour->modify('-1 hour +1 minute'), 'missingToken'),
+            ...$this->createBreakdownRecords($at(20)),
+        ];
+        $this->insertApiLogs(...$apiLogs);
+
+        $this->executeCommand([]);
+
+        $rows = $this->findRows();
+        self::assertCount(4, $rows);
+        $toolRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: self::TOOL_A);
+        self::assertSame(
+            [5, 1, 1, 1, 1, 1, 0, 0, 2, 45, 30, 150, 'Token new'],
+            [
+                $toolRow->getCalls(),
+                $toolRow->getWrites(),
+                $toolRow->getConfirmations(),
+                $toolRow->getErrors(),
+                $toolRow->getDenied(),
+                $toolRow->getLimited(),
+                $toolRow->getAuthFailures(),
+                $toolRow->getUnknownTokenFailures(),
+                $toolRow->getDistinctIps(),
+                $toolRow->getDurationMsSum(),
+                $toolRow->getDurationMsMax(),
+                $toolRow->getResponseBytesSum(),
+                $toolRow->getCredentialName(),
+            ],
+        );
+        self::assertSame([[null, 5], ['SK', 1]], self::toPairs($this->readBreakdown($toolRow)->countries));
+
+        $rejectedRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: null);
+        self::assertSame([0, 1, 1], [$rejectedRow->getCalls(), $rejectedRow->getDenied(), $rejectedRow->getLimited()]);
+
+        $authFailureRow = $this->findRow(rows: $rows, subjectId: null, operation: null);
+        self::assertSame([4, 3], [$authFailureRow->getAuthFailures(), $authFailureRow->getUnknownTokenFailures()]);
+        self::assertSame($hour->format(self::HOUR_FORMAT), $authFailureRow->getHour()->format(self::HOUR_FORMAT));
+
+        $breakdown = $this->readBreakdown($this->findRow(rows: $rows, subjectId: self::OTHER_USER_ID, operation: self::TOOL_B));
+        self::assertCount(ApiUsageBreakdown::COUNTRIES_MAX, $breakdown->countries);
+        self::assertSame(['AA', 2], self::toPairs($breakdown->countries)[0]);
+        self::assertSame([[null, 11], ['13335', 1]], self::toPairs($breakdown->asns));
+        self::assertSame(
+            [['claude-code', 3], ['unknown', 3], ['curl', 2], ['browser', 1], ['go-http-client', 1]],
+            self::toPairs($breakdown->userAgentFamilies),
+        );
+    }
+
+    /**
+     * @dataProvider lockedDataProvider
+     *
+     * @param array<string, string|bool> $options
+     */
+    public function testLockOfAnotherProcess(array $options, int $expectedStatus): void
+    {
+        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')));
+        $this->otherLock = $this->createOtherLock();
+        $this->otherLock->acquire();
+
+        $tester = $this->executeCommand(self::resolveOptions($options));
+
+        self::assertSame($expectedStatus, $tester->getStatusCode());
+        self::assertStringContainsString(ProcessApiUsageCommand::LOG_LOCKED, self::normalizeDisplay($tester));
+        self::assertSame([], $this->findRows());
+    }
+
+    /**
+     * @return array<string, array{array<string, string|bool>, int}>
+     */
+    public static function lockedDataProvider(): array
+    {
+        return [
+            'recent hours' => [[], Command::SUCCESS],
+            'yesterday' => [['--yesterday' => true], Command::FAILURE],
+            'range of days' => [['--from' => '-1 day', '--to' => '-1 day'], Command::FAILURE],
+        ];
+    }
+
+    public function testYesterdayDeletesTheExpiredRows(): void
+    {
+        $today = self::createAnchor(self::ANCHOR_DAY);
+        $this->persistRow($today->modify('-32 days'));
+        $kept = $this->persistRow($today->modify('-31 days'));
+
+        $this->executeCommand(['--from' => $today->modify('-2 days')->format(self::DAY_FORMAT), '--to' => $today->modify('-2 days')->format(self::DAY_FORMAT)]);
+        $this->executeCommand([]);
+        self::assertCount(2, $this->findRows());
+
+        $tester = $this->executeCommand(['--yesterday' => true]);
+
+        self::assertStringContainsString('deleted 1 expired rows', self::normalizeDisplay($tester));
+        self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
+    }
+
+    public function testEventOfTheRecentHoursComesAfterTheRowsAreWritten(): void
+    {
+        $hour = self::createAnchor(self::ANCHOR_HOUR);
+        $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +1 minute')));
+        $facade = self::getContainer()->get(ApiUsageProcessFacade::class);
+        $resourceLocker = self::getContainer()->get(ResourceLocker::class . '.test');
+        $events = [];
+        $rowsAtEvent = [];
+        $renewals = [];
+        $this->addListener(function (ApiUsageHoursProcessedEvent $event) use (&$events, &$rowsAtEvent, &$renewals, $facade, $resourceLocker): void {
+            $events[] = $event;
+            $rowsAtEvent[] = count($this->findRows());
+            $renewals[] = $facade->renewLock();
+            $resourceLocker->unLock(ApiUsageProcessFacade::LOCK_NAME);
+            $this->otherLock = $this->createOtherLock();
+            $this->otherLock->acquire();
+            $renewals[] = $facade->renewLock();
+            $this->otherLock->release();
+        });
+
+        $this->executeCommand([]);
+        $this->executeCommand(['--yesterday' => true]);
+        $day = $hour->modify('-1 day')->format(self::DAY_FORMAT);
+        $this->executeCommand(['--from' => $day, '--to' => $day]);
+
+        self::assertCount(1, $events);
+        self::assertSame($hour->modify('-2 hours')->getTimestamp(), $events[0]->from->getTimestamp());
+        self::assertSame($hour->modify('+1 hour')->getTimestamp(), $events[0]->until->getTimestamp());
+        self::assertCount(1, $events[0]->groups);
+        self::assertSame([1], $rowsAtEvent);
+        self::assertSame([true, false], $renewals);
+    }
+
+    public function testFailingListenerFailsTheCommandAndKeepsTheRows(): void
+    {
+        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
+        $this->addListener(static function (): void {
+            throw new RuntimeException(self::LISTENER_FAILURE);
+        });
+
+        try {
+            $this->executeCommand([]);
+            self::fail('The command must fail.');
+        } catch (RuntimeException $exception) {
+            self::assertSame(self::LISTENER_FAILURE, $exception->getMessage());
+        }
+
+        self::assertCount(1, $this->findRows());
+        $redis = self::getContainer()->get('TestRedis');
+        self::assertInstanceOf(Redis::class, $redis);
+        self::assertSame(0, $redis->exists(ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessFacade::LOCK_NAME));
+    }
+
+    private static function createAnchor(string $anchor): DateTimeImmutable
+    {
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        if (self::ANCHOR_DAY === $anchor) {
+            return $now->setTime(hour: 0, minute: 0);
+        }
+
+        return $now->setTime(hour: (int) $now->format('G'), minute: 0);
+    }
+
+    /**
+     * @param array<string, string|bool> $options
+     *
+     * @return array<string, string|bool>
+     */
+    private static function resolveOptions(array $options): array
+    {
+        $today = self::createAnchor(self::ANCHOR_DAY);
+        foreach (['--from', '--to'] as $option) {
+            $value = $options[$option] ?? null;
+            if (is_string($value) && str_starts_with($value, '-')) {
+                $options[$option] = $today->modify($value)->format(self::DAY_FORMAT);
+            }
+        }
+
+        return $options;
+    }
+
+    private static function normalizeDisplay(CommandTester $tester): string
+    {
+        return preg_replace(pattern: '~\s+~', replacement: ' ', subject: $tester->getDisplay()) ?? '';
+    }
+
+    /**
+     * @param array<string, string|bool> $options
+     */
+    private function executeCommand(array $options): CommandTester
+    {
+        $tester = new CommandTester(new Application(self::$kernel)->find('anzu:api-usage:process'));
+        $tester->execute($options);
+        $this->entityManager->clear();
+
+        return $tester;
+    }
+
+    /**
+     * @return list<AbstractApiUsageHourly>
+     */
+    private function findRows(): array
+    {
+        return $this->entityManager->getRepository(ApiUsageHourly::class)->findBy([], ['hour' => 'ASC', 'id' => 'ASC']);
+    }
+
+    /**
+     * @return array<string, int|null>
+     */
+    private function findRowIdsByHour(): array
+    {
+        $ids = [];
+        foreach ($this->findRows() as $row) {
+            $ids[$row->getHour()->format(self::HOUR_FORMAT)] = $row->getId();
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param list<AbstractApiUsageHourly> $rows
+     */
+    private function findRow(array $rows, ?int $subjectId, ?string $operation): AbstractApiUsageHourly
+    {
+        foreach ($rows as $row) {
+            if ($row->getSubjectId() === $subjectId && $row->getOperation() === $operation) {
+                return $row;
+            }
+        }
+        self::fail(sprintf('No row of subject "%s" and operation "%s".', $subjectId, $operation));
+    }
+
+    private function readBreakdown(AbstractApiUsageHourly $row): ApiUsageBreakdown
+    {
+        $breakdown = self::getContainer()->get(Serializer::class)->fromArray($row->getBreakdown(), ApiUsageBreakdown::class);
+        self::assertInstanceOf(ApiUsageBreakdown::class, $breakdown);
+
+        return $breakdown;
+    }
+
+    /**
+     * @param list<ApiUsageValueCount> $valueCounts
+     *
+     * @return list<array{string|null, int}>
+     */
+    private static function toPairs(array $valueCounts): array
+    {
+        return array_map(static fn (ApiUsageValueCount $valueCount): array => [$valueCount->value, $valueCount->count], $valueCounts);
+    }
+
+    private function persistRow(DateTimeImmutable $hour): ?int
+    {
+        $row = new ApiUsageHourly()
+            ->setHour($hour)
+            ->setLastSeenAt($hour)
+            ->setSubjectId(self::USER_ID)
+            ->setCalls(1);
+        $this->entityManager->persist($row);
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+
+        return $row->getId();
+    }
+
+    private function addListener(Closure $listener): void
+    {
+        $this->listener = $listener;
+        $this->getEventDispatcher()->addListener(ApiUsageHoursProcessedEvent::class, $listener);
+    }
+
+    private function getEventDispatcher(): EventDispatcherInterface
+    {
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+
+        return $dispatcher;
+    }
+
+    private function createOtherLock(): LockInterface
+    {
+        $redis = self::getContainer()->get('TestRedis');
+        self::assertInstanceOf(Redis::class, $redis);
+
+        return new LockFactory(new RedisStore($redis))
+            ->createLock(ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessFacade::LOCK_NAME);
+    }
+
+    private static function createConnection(string $name): McpConnection
+    {
+        return new McpConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: self::CONNECTION_ID, clientId: null, clientName: $name);
+    }
+
+    private function createToolCall(
+        DateTimeImmutable $datetime,
+        ?McpConnection $connection = null,
+        bool $write = false,
+        ?int $durationMs = null,
+        ?int $responseBytes = null,
+        ?string $ip = null,
+        ApiLogOutcome $outcome = ApiLogOutcome::Ok,
+    ): ApiLog {
+        $apiLog = $this->createApiLog(
+            datetime: $datetime,
+            outcome: $outcome,
+            userId: self::USER_ID,
+            connection: $connection ?? self::createConnection('Token'),
+        );
+        $apiLog->operation = self::TOOL_A;
+        $apiLog->write = $write;
+        $apiLog->durationMs = $durationMs;
+        $apiLog->responseBytes = $responseBytes;
+        $apiLog->ip = $ip;
+
+        return $apiLog;
+    }
+
+    private function createConfirmation(DateTimeImmutable $datetime, McpConnection $connection): ApiLog
+    {
+        $apiLog = $this->createApiLog(
+            datetime: $datetime,
+            event: ApiLogEvent::Confirmation,
+            outcome: ApiLogOutcome::Confirmation,
+            userId: self::USER_ID,
+            connection: $connection,
+        );
+        $apiLog->operation = self::TOOL_A;
+        $apiLog->write = true;
+        $apiLog->durationMs = 99;
+
+        return $apiLog;
+    }
+
+    private function createAuthFailure(DateTimeImmutable $datetime, string $reason): ApiLog
+    {
+        $apiLog = $this->createApiLog(datetime: $datetime, event: ApiLogEvent::AuthFailure, outcome: ApiLogOutcome::Unauthenticated);
+        $apiLog->failureReason = $reason;
+
+        return $apiLog;
+    }
+
+    private function createConnectionEvent(DateTimeImmutable $datetime, McpConnection $connection): ApiLog
+    {
+        $apiLog = $this->createApiLog(datetime: $datetime, event: ApiLogEvent::Connection, userId: self::USER_ID, connection: $connection);
+        $apiLog->operation = ApiLogConnectionOperation::Created->value;
+
+        return $apiLog;
+    }
+
+    /**
+     * @return list<ApiLog>
+     */
+    private function createBreakdownRecords(DateTimeImmutable $datetime): array
+    {
+        $userAgents = [
+            'claude-code/2.1', 'claude-code/2.2', 'claude-code/2.3', 'curl/8', 'curl/8', 'python-requests/2.32',
+            'Go-http-client 1.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'okhttp/4', null, null, null,
+        ];
+        $countries = ['AA', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ', 'AK'];
+        $apiLogs = [];
+        foreach ($userAgents as $index => $userAgent) {
+            $apiLog = $this->createApiLog(datetime: $datetime->modify(sprintf('+%d seconds', $index)), userId: self::OTHER_USER_ID);
+            $apiLog->operation = self::TOOL_B;
+            $apiLog->userAgent = $userAgent;
+            $apiLog->country = $countries[$index];
+            $apiLog->asn = 0 === $index ? 13_335 : null;
+            $apiLogs[] = $apiLog;
+        }
+
+        return $apiLogs;
+    }
+}

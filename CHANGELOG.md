@@ -1,19 +1,64 @@
 ## Unreleased
 
 ### Features
+* New API log in the collection `apiLogs` of the journal database: one record per MCP tool call (`toolCall`), write confirmation asked (`confirmation`), rejected authentication (`authFailure`), 429 (`rateLimited`) and 403 (`accessDenied`) of the MCP endpoint, and connection change (`connection`). A record has the channel, event, outcome, `contextId`, user, connection, client name and version, tool, parameters (texts cut to 1 000 characters, all parameters at most 16 384 bytes of JSON, else `{"_truncatedBytes": n}`), HTTP status, error code and error, IP, country (`CF-IPCountry`), network (`X-Client-Asn`) and User-Agent. It never holds a token or a response body.
+* `ApiLogCollector` keeps the records of a request and sends one `ApiLogMessage` per record to `logs.messenger_transport` after the response; outside a request it sends at once. `ApiLogMessageHandler` writes the record with the `_id` from the message, so a repeated delivery writes no second document.
+* Other bundles write their own records through `ApiLogCollector::recordConnectionEvent()` and `recordAuthFailure()`. An `AuthenticationException` that implements `ApiLogAuthFailureExceptionInterface` is written from `LoginFailureEvent` of any firewall.
+* `ApiLogFinder` reads the API log for a host: calls filtered by `ApiParams`, rejected authentications grouped by IP, and records grouped by hour, channel, subject, connection and operation. It reads at most `ApiLog::RETENTION_DAYS` (31) days back. Every list of a group has a cap (`ApiLogHourlyGroup`, `ApiLogAuthFailureIpGroup`) and the number of distinct IPs is counted separately, so a flood of records keeps each group small. The hourly groups have their own `maxTimeMS` of 120 s (`ApiLogFinder::HOURLY_GROUPS_MAX_TIME_MS`).
+* New command `anzu:api-log:create-collection` creates `apiLogs` and its indexes, among them a TTL index of 31 days and a partial index of rejected authentications. A repeated run changes nothing; a different TTL is updated with `collMod`.
+* A tool call record has an `errorCode` from `McpToolErrorCode` and the outcome that follows from it: `denied` for a tool or permission the token lacks, `limited` for the write limit, `error` otherwise. A rejection carries its code in `McpToolCallRejectedException::$errorCode`.
+* `AuditLogResourceHelper::excludeContentFromLogs()` keeps the request body out of the log context of a request, for a route with a secret in its body.
+* New hourly summary of the API log: the mapped superclass `AbstractApiUsageHourly` holds one row per hour, channel, subject, connection and tool, with its counters and a `breakdown` JSON of countries, networks and User-Agent families.
+* New command `anzu:api-usage:process` recomputes the summary of the last three hours and then dispatches `ApiUsageHoursProcessedEvent` with the hourly groups of the window. It rewrites only the hours whose summary changed, with multi-row inserts. `--yesterday` recomputes the previous UTC day and deletes rows older than `api_log.usage_hourly_retention_days` in batches; `--from` / `--to` recompute whole UTC days of the last 31 days. Days are recomputed hour by hour, without the event.
+* A run of `anzu:api-usage:process` that finds the lock `api_usage_process` taken logs a warning. Without options it ends with 0; with `--yesterday` or `--from` / `--to` it ends with `Command::FAILURE`, so the monitor of the daily run shows a day that was not recomputed.
+* `ApiUsageHourlyFinder` reads the summary: totals; a series by client or connection for the keys with most calls and the sum of the other keys, by UTC hour or by day in `ApiUsageDaySegment` segments; rows by user, tool, client and connection; the first hour of connections and the hourly history of a batch of connections with the calls of the given tools and their known countries, networks and User-Agent families.
+* `ApiUsageProcessFacade::renewLock()` renews the lock `api_usage_process` for a listener of `ApiUsageHoursProcessedEvent` that runs long.
+* With `api_log.rejected_request_rate_limiter`, the 403 and 429 records of the MCP endpoint pass a rate limiter per event and user, or per IP without a user. A lock error of the limiter lets the record through.
+* `UserAgentFamilyResolver` gives the family of a User-Agent: the product name, `browser` for a browser, `unknown` without one.
+* `ResourceLocker::lock()` with `blocking: false` throws `ResourceLockedException` when another process holds the lock. It extends `RuntimeException` and keeps the message `locked_by_another_process`.
+* New serializer handler `RawObjectHandler` passes an array with keys through untouched like `RawArrayHandler`, and OpenAPI describes it as an object, not as an array. `ApiLog::$params` uses it.
+
+### Changes
+* BC change: new config section `api_log` with `enabled`, `mongo`, `collection`, `usage_hourly_entity_class`, `usage_hourly_retention_days` and `rejected_request_rate_limiter`. `enabled` defaults to `false`: nothing is sent and MCP tool calls go to `mcpLogs` as before. The `mongo` options default to `logs.journal.mongo`, `collection` to `apiLogs`. Without `usage_hourly_entity_class` the hourly summary, its command and `ApiUsageHourlyFinder` are not registered. `usage_hourly_retention_days` (at least 31) makes `--yesterday` delete older summary rows; without it nothing is deleted. Without `rejected_request_rate_limiter` every 403 and 429 of the MCP endpoint is written.
+* BC change: deploy the consumer of `logs.messenger_transport` with this version before `api_log.enabled: true`, an older consumer cannot decode `ApiLogMessage`. Before a revert set `api_log.enabled: false`, deploy, and wait until the transport has no undelivered messages.
+* BC change: run `bin/console anzu:api-log:create-collection` during the deploy, before the application pods start.
+* BC change: with `api_log.enabled: true`, `McpToolCallLogger` writes to `apiLogs` instead of `mcpLogs` (the `mcp` monolog channel stays), and `get_logs_by_context` reads the tool calls from `apiLogs` with the same output fields.
+* BC change: `McpToolCallLogger::logCall()` takes the error code and the result of the call, `logConfirmationAsked()` takes the session.
+* BC change: the hourly summary needs a concrete entity in the host that extends `AbstractApiUsageHourly`, with its table, unique key, indexes with `channel` before `hour` and migration as `doc/api_usage.md` describes, and the Doctrine mapping of the bundle `Entity` namespace.
+* BC change: add `ProcessApiUsageCommand` to `settings.unlocked_commands` and run `anzu:api-usage:process` every 10 minutes and once a day with `--yesterday`.
+* BC change: requires `symfony/console` 7.3 or newer.
+* BC change: requires `doctrine/orm` 3.7 or newer.
+
+## [12.4.0](https://github.com/anzusystems/common-bundle/compare/12.3.0...12.4.0) (2026-12-16)
+
+### Features
 * New option `mcp.server_title`: `McpCompilerPass` passes it to `setServerInfo()` of the server as the `title` of `serverInfo`, which `symfony/mcp-bundle` does not send. Some clients offer it as the name of a new connector. Default `null` sends no title.
+
+## [12.3.0](https://github.com/anzusystems/common-bundle/compare/12.2.0...12.3.0) (2026-12-07)
+
+### Features
+* New `McpConnectionProviderInterface` returns the `McpConnection` an MCP request authenticated with: its auth method (`McpAuthMethod`: `oauth` or `personalAccessToken`), id, client ID and client name. A host can store it with the data a write tool changes; it serializes as an object with these four fields.
+* `McpToolCallLogger` writes the connection to `Mcp tool call.` and to `mcpLogs` as `connectionAuthMethod`, `connectionId`, `connectionClientId` and `connectionClientName`, never a token. Without a provider, or outside an MCP connection, they are `null`. `client` stays the name the client reports about itself. The log tools return the new fields.
+
+### Changes
+* `HttpExceptionHandler` keeps the headers of the exception in its JSON response, e.g. `Retry-After` of a 503 and the `Retry-After` and `X-RateLimit-*` of the 429 of `McpRateLimiter`. Before, they were lost.
+
+## [12.2.0](https://github.com/anzusystems/common-bundle/compare/12.1.2...12.2.0) (2026-11-25)
+
+### Features
 * `#[AsMcpTool(directWrite: true)]` declares a write tool for a small, idempotent and reversible change of state, e.g. taking or releasing a short-lived edit lock: it has no preview, no `previewHash` and asks for no confirmation, one call does it.
 * A direct write tool stays a write tool: a token gets it only by name, read-only mode refuses it, it counts as the one write of an HTTP request, and a successful call reaches the audit log.
 * A direct write tool takes one token of its `rateLimiter` before it runs, also when the tool then refuses the call.
 * `McpToolDefinitionsCompilerPass` fails the container compilation with a `McpConfigurationException` when a direct write tool is `readOnly`, does not declare `destructive: false` and `idempotent: true`, names no `rateLimiter`, has a preview, or takes an input that implements `McpPreviewHashAwareInterface`.
 * `McpToolDefinition::$directWrite` carries the flag, so a host can mark such tools where a token is created.
 * The description of a direct write tool says that it has no preview and asks for no confirmation.
-* New `McpConnectionProviderInterface` returns the `McpConnection` an MCP request authenticated with: its auth method (`McpAuthMethod`: `oauth` or `personalAccessToken`), id, client ID and client name. A host can store it with the data a write tool changes; it serializes as an object with these four fields.
-* `McpToolCallLogger` writes the connection to `Mcp tool call.` and to `mcpLogs` as `connectionAuthMethod`, `connectionId`, `connectionClientId` and `connectionClientName`, never a token. Without a provider, or outside an MCP connection, they are `null`. `client` stays the name the client reports about itself. The log tools return the new fields.
 
 ### Changes
-* `HttpExceptionHandler` keeps the headers of the exception in its JSON response, e.g. `Retry-After` of a 503 and the `Retry-After` and `X-RateLimit-*` of the 429 of `McpRateLimiter`. Before, they were lost.
 * An `OptimisticLockException` of a direct write tool, the only write tool without a preview, answers `McpWriteRejectedException::createRecordChanged()` instead of `createPreviewStale()` with an empty tool name.
+
+## [12.1.2](https://github.com/anzusystems/common-bundle/compare/12.1.1...12.1.2) (2026-11-24)
+
+### Changes
 * `ResourceLocker::lock()` returns at once for a name this process still holds and sets its TTL to the given `$ttl` again. Before, a second lock of the same name in one process waited for its own TTL (60 s by default), and with `blocking: false` it threw `locked_by_another_process`. One `unLock()` releases the name for every caller in the process.
 
 ## [12.1.1](https://github.com/anzusystems/common-bundle/compare/12.1.0...12.1.1) (2026-11-19)

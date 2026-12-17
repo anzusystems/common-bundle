@@ -6,6 +6,7 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\DataFixtures\FixturesLoader;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
 use AnzuSystems\CommonBundle\Tests\AnzuTap\TestAnzuTapEditor;
 use AnzuSystems\CommonBundle\Tests\Data\Controller\DummyController;
 use AnzuSystems\CommonBundle\Tests\Data\Controller\JobController;
@@ -76,6 +77,10 @@ return static function (ContainerConfigurator $configurator): void {
     ;
 
     $services->alias(FixturesLoader::class . '.test', FixturesLoader::class)
+        ->public()
+    ;
+
+    $services->alias(ApiUsageHourlyFinder::class . '.test', ApiUsageHourlyFinder::class)
         ->public()
     ;
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Handler;
 
 use AnzuSystems\CommonBundle\Log\Helper\AuditLogResourceHelper;
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Log\McpToolCallLogger;
@@ -12,20 +13,33 @@ use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnectionProviderInterface;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
+use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpConnectionProvider;
+use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultWithoutKeyTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
+use Closure;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\ClientCapabilities;
+use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Implementation;
 use Mcp\Schema\Request\CallToolRequest;
+use Mcp\Schema\Result\CallToolResult;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\Session;
 use Mcp\Server\Stateless\RequestMeta;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandlerTestCase
 {
@@ -189,5 +203,227 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                 ],
             ],
         ];
+    }
+
+    public function testSuccessfulReadIsSentToTheApiLogInsteadOfMcpLogs(): void
+    {
+        $handler = $this->createHandler(
+            tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => self::createResponse()),
+            apiLogEnabled: true,
+        );
+
+        $result = $this->callTool(handler: $handler, toolClass: ExampleSearchTool::class, toolName: ExampleSearchTool::NAME, limit: self::LIMIT);
+
+        self::assertFalse($result->isError);
+        self::assertSame([], $this->insertedDocuments);
+        $records = $this->getSentApiLogRecords();
+        self::assertCount(1, $records);
+        $textContent = $result->content[0];
+        self::assertInstanceOf(TextContent::class, $textContent);
+        self::assertSame(ApiLogEvent::ToolCall->value, $records[0][ApiLog::FIELD_EVENT]);
+        self::assertSame(ApiLogChannel::Mcp->value, $records[0][ApiLog::FIELD_CHANNEL]);
+        self::assertSame(ApiLogOutcome::Ok->value, $records[0][ApiLog::FIELD_OUTCOME]);
+        self::assertNull($records[0][ApiLog::FIELD_ERROR_CODE]);
+        self::assertNull($records[0][ApiLog::FIELD_ERROR]);
+        self::assertSame(strlen($textContent->text), $records[0][ApiLog::FIELD_RESPONSE_BYTES]);
+        self::assertFalse($records[0][ApiLog::FIELD_WRITE]);
+        self::assertSame(ExampleSearchTool::NAME, $records[0][ApiLog::FIELD_OPERATION]);
+        self::assertSame(self::USER_ID, $records[0][ApiLog::FIELD_USER_ID]);
+        self::assertSame(
+            ['level' => self::LEVEL, 'limit' => self::LIMIT],
+            array_filter($records[0][ApiLog::FIELD_PARAMS], static fn (mixed $value): bool => null !== $value),
+        );
+        self::assertIsInt($records[0][ApiLog::FIELD_DURATION_MS]);
+    }
+
+    public function testSuccessfulWriteIsSentAsAWrite(): void
+    {
+        $handler = $this->createHandler(
+            tool: new DirectWriteExampleTool(static fn (): McpLogsByContextResponse => self::createResponse()),
+            readOnlyTool: false,
+            directWrite: true,
+            apiLogEnabled: true,
+        );
+
+        $result = $this->callDirectWriteTool($handler);
+
+        self::assertFalse($result->isError);
+        $records = $this->getSentApiLogRecords();
+        self::assertCount(1, $records);
+        self::assertSame(ApiLogOutcome::Ok->value, $records[0][ApiLog::FIELD_OUTCOME]);
+        self::assertTrue($records[0][ApiLog::FIELD_WRITE]);
+    }
+
+    /**
+     * @dataProvider failedCallProvider
+     *
+     * @param Closure(self): CallToolResult $callTool
+     */
+    public function testFailedCallIsSentWithItsErrorCodeAndOutcome(
+        Closure $callTool,
+        McpToolErrorCode $expectedErrorCode,
+        ApiLogOutcome $expectedOutcome,
+    ): void {
+        $result = $callTool($this);
+
+        self::assertTrue($result->isError);
+        self::assertSame([], $this->insertedDocuments);
+        $record = array_last($this->getSentApiLogRecords());
+        self::assertIsArray($record);
+        self::assertSame(ApiLogEvent::ToolCall->value, $record[ApiLog::FIELD_EVENT]);
+        self::assertSame($expectedErrorCode->value, $record[ApiLog::FIELD_ERROR_CODE]);
+        self::assertSame($expectedOutcome->value, $record[ApiLog::FIELD_OUTCOME]);
+        self::assertIsString($record[ApiLog::FIELD_ERROR]);
+    }
+
+    /**
+     * @return array<string, array{Closure(self): CallToolResult, McpToolErrorCode, ApiLogOutcome}>
+     */
+    public static function failedCallProvider(): array
+    {
+        return [
+            'tool not granted' => [
+                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
+                    toolHandler: static fn (): McpLogsByContextResponse => throw new RuntimeException(self::MUST_NOT_RUN_MESSAGE),
+                    toolGranted: false,
+                    apiLogEnabled: true,
+                )),
+                McpToolErrorCode::ToolNotGranted,
+                ApiLogOutcome::Denied,
+            ],
+            'access denied by the tool' => [
+                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
+                    toolHandler: static fn (): McpLogsByContextResponse => throw new AccessDeniedException(),
+                    apiLogEnabled: true,
+                )),
+                McpToolErrorCode::AccessDenied,
+                ApiLogOutcome::Denied,
+            ],
+            'write limit reached' => [
+                static function (self $test): CallToolResult {
+                    $handler = $test->createHandler(
+                        tool: new DirectWriteExampleTool(static fn (): McpLogsByContextResponse => self::createResponse()),
+                        readOnlyTool: false,
+                        directWrite: true,
+                        rateLimiter: new RateLimiterFactory(
+                            ['id' => self::RATE_LIMITER, 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 hour'],
+                            new InMemoryStorage(),
+                        ),
+                        apiLogEnabled: true,
+                    );
+                    $test->callDirectWriteTool($handler);
+
+                    return $test->callDirectWriteTool($handler);
+                },
+                McpToolErrorCode::WriteLimitExceeded,
+                ApiLogOutcome::Limited,
+            ],
+            'invalid input' => [
+                static fn (self $test): CallToolResult => $test->callTool(
+                    handler: $test->createHandler(
+                        tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => throw new RuntimeException(self::MUST_NOT_RUN_MESSAGE)),
+                        apiLogEnabled: true,
+                    ),
+                    toolClass: ExampleSearchTool::class,
+                    toolName: ExampleSearchTool::NAME,
+                    limit: self::LIMIT_INVALID,
+                ),
+                McpToolErrorCode::InvalidInput,
+                ApiLogOutcome::Error,
+            ],
+            'error result of the tool' => [
+                static fn (self $test): CallToolResult => $test->callTool(
+                    handler: $test->createHandler(tool: new ExampleErrorResultTool(), apiLogEnabled: true),
+                    toolClass: ExampleErrorResultTool::class,
+                    toolName: ExampleErrorResultTool::NAME,
+                ),
+                McpToolErrorCode::ToolError,
+                ApiLogOutcome::Error,
+            ],
+            'configured backend exception' => [
+                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
+                    toolHandler: static fn (): McpLogsByContextResponse => throw new RuntimeException(self::HANDLED_EXCEPTION_MESSAGE),
+                    toolErrorExceptions: [RuntimeException::class => self::BACKEND_ERROR_MESSAGE],
+                    apiLogEnabled: true,
+                )),
+                McpToolErrorCode::BackendError,
+                ApiLogOutcome::Error,
+            ],
+            'unknown exception' => [
+                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
+                    toolHandler: static fn (): McpLogsByContextResponse => throw new RuntimeException(self::UNHANDLED_EXCEPTION_MESSAGE),
+                    apiLogEnabled: true,
+                )),
+                McpToolErrorCode::InternalError,
+                ApiLogOutcome::Error,
+            ],
+        ];
+    }
+
+    public function testClientAndConnectionOfTheSessionAreSent(): void
+    {
+        $handler = $this->createHandler(
+            tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => self::createResponse()),
+            connectionProvider: new StaticMcpConnectionProvider(new McpConnection(
+                authMethod: McpAuthMethod::OAuth,
+                id: self::GRANT_ID,
+                clientId: self::OAUTH_CLIENT_ID,
+                clientName: self::OAUTH_CLIENT_NAME,
+            )),
+            apiLogEnabled: true,
+        );
+        $session = new Session(new InMemorySessionStore());
+        $session->set('client_info', ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION]);
+        $toolArguments = ['level' => self::LEVEL, 'limit' => self::LIMIT];
+
+        $handler->handle(
+            new ToolReference($this->createSdkTool(ExampleSearchTool::NAME), [ExampleSearchTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
+            $toolArguments + [
+                self::SESSION_ARGUMENT => $session,
+                self::REQUEST_ARGUMENT => new CallToolRequest(ExampleSearchTool::NAME, $toolArguments),
+            ],
+        );
+
+        $records = $this->getSentApiLogRecords();
+        self::assertCount(1, $records);
+        self::assertSame(
+            [ApiLog::KEY_NAME => self::CLIENT_NAME, ApiLog::KEY_VERSION => self::CLIENT_VERSION],
+            $records[0][ApiLog::FIELD_CLIENT],
+        );
+        self::assertSame(
+            [
+                ApiLog::KEY_TYPE => McpAuthMethod::OAuth->value,
+                ApiLog::KEY_ID => self::GRANT_ID,
+                ApiLog::KEY_NAME => self::OAUTH_CLIENT_NAME,
+                ApiLog::KEY_CLIENT_ID => self::OAUTH_CLIENT_ID,
+            ],
+            $records[0][ApiLog::FIELD_CREDENTIAL],
+        );
+        self::assertSame(
+            [ApiLog::KEY_TYPE => ApiLogSubjectType::User->value, ApiLog::KEY_ID => self::USER_ID],
+            $records[0][ApiLog::FIELD_SUBJECT],
+        );
+    }
+
+    public function testDisabledApiLogSendsNothingAndWritesMcpLogs(): void
+    {
+        $handler = $this->createHandler(tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => self::createResponse()));
+
+        $this->callTool(handler: $handler, toolClass: ExampleSearchTool::class, toolName: ExampleSearchTool::NAME, limit: self::LIMIT);
+
+        self::assertSame([], $this->getSentApiLogRecords());
+        self::assertCount(1, $this->insertedDocuments);
+        self::assertSame(ExampleSearchTool::NAME, $this->insertedDocuments[0][McpLogger::FIELD_TOOL]);
+    }
+
+    private function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
+    {
+        $result = $handler->handle(
+            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
+            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
+        );
+        self::assertInstanceOf(CallToolResult::class, $result);
+
+        return $result;
     }
 }

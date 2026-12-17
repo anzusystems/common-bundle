@@ -12,11 +12,11 @@ use AnzuSystems\SerializerBundle\Metadata\Metadata;
 final class RawArrayHandler extends AbstractHandler
 {
     /**
-     * @return array<array-key, mixed>
+     * @return array<array-key, mixed>|null
      */
-    public function serialize(mixed $value, Metadata $metadata, SerializationContext $context): array
+    public function serialize(mixed $value, Metadata $metadata, SerializationContext $context): ?array
     {
-        if (is_array($value)) {
+        if (null === $value || is_array($value)) {
             return $value;
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Mcp\Exception;
 
+use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use Symfony\Component\RateLimiter\RateLimit;
 
 final class McpWriteRejectedException extends McpToolCallRejectedException
@@ -12,7 +13,10 @@ final class McpWriteRejectedException extends McpToolCallRejectedException
 
     public static function createNotGranted(string $toolName): self
     {
-        return new self(sprintf('Access denied — the write tool "%s" is not granted to this token. Create a new personal access token with this write tool.', $toolName));
+        $exception = new self(sprintf('Access denied — the write tool "%s" is not granted to this token. Create a new personal access token with this write tool.', $toolName));
+        $exception->errorCode = McpToolErrorCode::ToolNotGranted;
+
+        return $exception;
     }
 
     public static function createReadOnlyMode(): self
@@ -40,13 +44,16 @@ final class McpWriteRejectedException extends McpToolCallRejectedException
      */
     public static function createRateLimitExceeded(array $toolNames, RateLimit $rateLimit): self
     {
-        return new self(sprintf(
+        $exception = new self(sprintf(
             self::RATE_LIMIT_EXCEEDED_START . ' %d calls shared by %s is reached, try again after %s — do not retry before.',
             $rateLimit->getLimit(),
             implode(', ', $toolNames),
             $rateLimit->getRetryAfter()
                 ->format(DATE_ATOM),
         ));
+        $exception->errorCode = McpToolErrorCode::WriteLimitExceeded;
+
+        return $exception;
     }
 
     public static function createPreviewStale(string $previewToolName): self
