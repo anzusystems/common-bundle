@@ -14,6 +14,7 @@ final readonly class ApiLogHourlyGroup
     public const int ASNS_MAX = 100;
     public const int IPS_MAX = 10;
     public const int CONTEXT_IDS_MAX = 5;
+    public const int FAILURE_REASONS_MAX = 20;
 
     /**
      * @param list<ApiLogValueCount> $failureReasons

@@ -9,9 +9,11 @@ use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
 use AnzuSystems\CommonBundle\Event\Listener\ApiLogSendListener;
 use AnzuSystems\CommonBundle\Event\Subscriber\AuditLogSubscriber;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\Factory\ApiLogHourlyGroupFactory;
 use AnzuSystems\CommonBundle\Log\Factory\LogContextFactory;
 use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
 use AnzuSystems\CommonBundle\Log\LogFacade;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogHourlyRepository;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
@@ -124,8 +126,16 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$queryMaxTimeMs', param('anzu_systems_common.mongo_query_max_time_ms'))
     ;
 
+    $services->set(ApiLogHourlyGroupFactory::class);
+
+    $services->set(ApiLogHourlyRepository::class)
+        ->arg('$apiLogCollection', service('anzu_mongo_api_log_collection'))
+        ->arg('$apiLogHourlyGroupFactory', service(ApiLogHourlyGroupFactory::class))
+    ;
+
     $services->set(ApiLogFinder::class)
         ->arg('$apiLogRepository', service(ApiLogRepository::class))
+        ->arg('$apiLogHourlyRepository', service(ApiLogHourlyRepository::class))
         ->arg('$validator', service(Validator::class))
     ;
 

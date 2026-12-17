@@ -12,6 +12,7 @@ use AnzuSystems\CommonBundle\Log\Model\Filter\AbstractApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogAuthFailureFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogMyCallFilter;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogHourlyRepository;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Validator\Validator;
 use DateTimeImmutable;
@@ -28,6 +29,7 @@ final readonly class ApiLogFinder
 
     public function __construct(
         private ApiLogRepository $apiLogRepository,
+        private ApiLogHourlyRepository $apiLogHourlyRepository,
         private Validator $validator,
     ) {
     }
@@ -71,7 +73,7 @@ final readonly class ApiLogFinder
      */
     public function findHourlyGroups(DateTimeImmutable $from, DateTimeImmutable $until): Collection
     {
-        return $this->apiLogRepository->findAllHourlyGroupsByWindow(
+        return $this->apiLogHourlyRepository->findAllHourlyGroupsByWindow(
             from: $from,
             until: $until,
             maxTimeMs: self::HOURLY_GROUPS_MAX_TIME_MS,
