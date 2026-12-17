@@ -956,9 +956,12 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         );
     }
 
+    /**
+     * DQL before doctrine/orm 3.7 has no NULL literal; NULLIF of the value with itself gives NULL of its type.
+     */
     private function createValueWhen(string $condition, string $value): string
     {
-        return sprintf('CASE WHEN %s THEN %s ELSE NULL END', $condition, $value);
+        return sprintf('CASE WHEN %1$s THEN %2$s ELSE NULLIF(%2$s, %2$s) END', $condition, $value);
     }
 
     /**

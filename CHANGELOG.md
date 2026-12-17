@@ -27,7 +27,6 @@
 * BC change: the hourly summary needs a concrete entity in the host that extends `AbstractApiUsageHourly`, with its table, unique key, indexes with `channel` before `hour` and migration as `doc/api_usage.md` describes, and the Doctrine mapping of the bundle `Entity` namespace.
 * BC change: add `ProcessApiUsageCommand` to `settings.unlocked_commands` and run `anzu:api-usage:process` every 10 minutes and once a day with `--yesterday`.
 * BC change: requires `symfony/console` 7.3 or newer.
-* BC change: requires `doctrine/orm` 3.7 or newer.
 
 ## [12.4.0](https://github.com/anzusystems/common-bundle/compare/12.3.0...12.4.0) (2026-12-16)
 
