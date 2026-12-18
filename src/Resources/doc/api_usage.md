@@ -133,7 +133,7 @@ the `from` and `until` hours, and optionally `userId` or one connection (`creden
   tools the caller names; keyed by `ApiLogCredential::getKey()`.
 * `findFirstHours()`: the first hour of each connection of a batch, keyed the same way.
 
-The caller sets the limits. `ApiUsageTotals`, the `*Row` classes and `ApiUsagePoint` carry `#[Serialize]`, so an API
+The caller sets the limits. `ApiUsageTotals`, the `*Stats` classes and `ApiUsagePoint` carry `#[Serialize]`, so an API
 returns them as they are. The results of `findSeries()` and `findConnectionHistories()` do not, an API maps them itself.
 
 ## User-Agent family

@@ -6,7 +6,7 @@ namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject;
 
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 
-final readonly class ApiUsageToolRow
+final readonly class ApiUsageToolStats
 {
     public function __construct(
         #[Serialize]

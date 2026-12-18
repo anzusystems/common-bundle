@@ -7,7 +7,7 @@ namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 
-final readonly class ApiUsageClientRow
+final readonly class ApiUsageClientStats
 {
     public function __construct(
         #[Serialize]

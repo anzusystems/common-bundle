@@ -9,11 +9,11 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHour;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientRow;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientStats;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsagePoint;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolRow;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolStats;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Enum\ApiUsageSeriesBy;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageDaySegment;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageHourlyFilter;
@@ -250,7 +250,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
 
         self::assertSame(
             [[self::USER_ONE, 3, 7, '2026-11-10 05:10'], [self::USER_TWO, 2, 0, '2026-11-10 06:10']],
-            $rows->map(static fn (ApiUsageUserRow $row): array => [$row->userId, $row->calls, $row->previousCalls, $row->lastUsedAt->format(self::DATETIME_FORMAT)])->getValues(),
+            $rows->map(static fn (ApiUsageUserStats $row): array => [$row->userId, $row->calls, $row->previousCalls, $row->lastUsedAt->format(self::DATETIME_FORMAT)])->getValues(),
         );
         self::assertCount(1, $limitedRows);
     }
@@ -266,7 +266,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
 
         self::assertSame(
             [[self::TOOL_A, 4, 10, 20], [self::TOOL_B, 2, 25, 40]],
-            $rows->map(static fn (ApiUsageToolRow $row): array => [$row->operation, $row->calls, $row->durationMsAvg, $row->durationMsMax])->getValues(),
+            $rows->map(static fn (ApiUsageToolStats $row): array => [$row->operation, $row->calls, $row->durationMsAvg, $row->durationMsMax])->getValues(),
         );
     }
 
@@ -290,7 +290,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
 
         self::assertSame(
             [[McpAuthMethod::OAuth, self::CLIENT_B, 2, 1, 5], [McpAuthMethod::PersonalAccessToken, self::TOKEN_A, 2, 2, 5]],
-            $clientRows->map(static fn (ApiUsageClientRow $row): array => [$row->credentialType, $row->credentialName, $row->connections, $row->users, $row->calls])->getValues(),
+            $clientRows->map(static fn (ApiUsageClientStats $row): array => [$row->credentialType, $row->credentialName, $row->connections, $row->users, $row->calls])->getValues(),
         );
         self::assertCount(1, $limitedClientRows);
         self::assertSame(
@@ -299,7 +299,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
                 [McpAuthMethod::PersonalAccessToken, 10, 3, ['SK'], '2026-11-10 05:10'],
                 [McpAuthMethod::OAuth, 22, 0, [], null],
             ],
-            $connectionRows->map(static fn (ApiUsageConnectionRow $row): array => [$row->credentialType, $row->credentialId, $row->calls, $row->countries, $row->lastUsedAt?->format(self::DATETIME_FORMAT)])->getValues(),
+            $connectionRows->map(static fn (ApiUsageConnectionStats $row): array => [$row->credentialType, $row->credentialId, $row->calls, $row->countries, $row->lastUsedAt?->format(self::DATETIME_FORMAT)])->getValues(),
         );
     }
 

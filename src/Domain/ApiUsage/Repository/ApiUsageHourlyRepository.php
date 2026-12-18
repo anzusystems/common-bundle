@@ -8,12 +8,12 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHour;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageHourDigest;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientRow;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientStats;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsagePoint;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageTotals;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Enum\ApiUsageSeriesBy;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageDaySegment;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageHourlyFilter;
@@ -313,7 +313,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     }
 
     /**
-     * @return Collection<int, ApiUsageUserRow>
+     * @return Collection<int, ApiUsageUserStats>
      */
     public function findAllUserRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
@@ -334,7 +334,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->getArrayResult();
 
         return new ArrayCollection(array_map(
-            fn (array $result): ApiUsageUserRow => new ApiUsageUserRow(
+            fn (array $result): ApiUsageUserStats => new ApiUsageUserStats(
                 userId: (int) $result[self::RESULT_USER_ID],
                 calls: (int) $result[self::RESULT_CALLS],
                 previousCalls: 0,
@@ -375,7 +375,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     }
 
     /**
-     * @return Collection<int, ApiUsageToolRow>
+     * @return Collection<int, ApiUsageToolStats>
      */
     public function findAllToolRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
@@ -395,7 +395,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->getArrayResult();
 
         return new ArrayCollection(array_map(
-            static fn (array $result): ApiUsageToolRow => new ApiUsageToolRow(
+            static fn (array $result): ApiUsageToolStats => new ApiUsageToolStats(
                 operation: (string) $result[self::RESULT_OPERATION],
                 calls: (int) $result[self::RESULT_CALLS],
                 errors: (int) $result[self::RESULT_ERRORS],
@@ -407,7 +407,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     }
 
     /**
-     * @return Collection<int, ApiUsageClientRow>
+     * @return Collection<int, ApiUsageClientStats>
      */
     public function findAllClientRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
@@ -429,7 +429,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->getArrayResult();
 
         return new ArrayCollection(array_map(
-            fn (array $result): ApiUsageClientRow => new ApiUsageClientRow(
+            fn (array $result): ApiUsageClientStats => new ApiUsageClientStats(
                 credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
                 credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
                 connections: (int) $result[self::RESULT_CONNECTIONS],
@@ -442,7 +442,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     }
 
     /**
-     * @return Collection<int, ApiUsageConnectionRow> with the countries of each connection
+     * @return Collection<int, ApiUsageConnectionStats> with the countries of each connection
      */
     public function findAllConnectionRowsByFilter(ApiUsageHourlyFilter $filter): Collection
     {
@@ -476,11 +476,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         );
 
         return new ArrayCollection(array_map(
-            function (array $result) use ($countries): ApiUsageConnectionRow {
+            function (array $result) use ($countries): ApiUsageConnectionStats {
                 $credentialType = $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]);
                 $credentialId = (int) $result[self::RESULT_CREDENTIAL_ID];
 
-                return new ApiUsageConnectionRow(
+                return new ApiUsageConnectionStats(
                     credentialType: $credentialType,
                     credentialId: $credentialId,
                     credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),

@@ -8,7 +8,7 @@ use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 use DateTimeImmutable;
 
-final readonly class ApiUsageConnectionRow
+final readonly class ApiUsageConnectionStats
 {
     /**
      * @param list<string> $countries

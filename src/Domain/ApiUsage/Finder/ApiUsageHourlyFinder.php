@@ -8,12 +8,12 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHistory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageConnectionHour;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageSeriesResult;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientRow;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageClientStats;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageConnectionStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsagePoint;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageToolStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageTotals;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserRow;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsageUserStats;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Enum\ApiUsageSeriesBy;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageDaySegment;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageHourlyFilter;
@@ -92,22 +92,22 @@ final readonly class ApiUsageHourlyFinder
     }
 
     /**
-     * @return Collection<int, ApiUsageUserRow>
+     * @return Collection<int, ApiUsageUserStats>
      */
     public function findUserRows(ApiUsageHourlyFilter $filter, ApiUsageHourlyFilter $previousFilter, int $limit): Collection
     {
         $rows = $this->apiUsageHourlyRepository->findAllUserRowsByFilter(filter: $filter, limit: $limit);
         /** @var list<int> $userIds */
-        $userIds = CollectionHelper::traversableToIds($rows, static fn (ApiUsageUserRow $row): int => $row->userId);
+        $userIds = CollectionHelper::traversableToIds($rows, static fn (ApiUsageUserStats $row): int => $row->userId);
         $previousCalls = $this->apiUsageHourlyRepository->findCallsByUserIds(filter: $previousFilter, userIds: $userIds);
 
         return $rows->map(
-            static fn (ApiUsageUserRow $row): ApiUsageUserRow => $row->withPreviousCalls($previousCalls[$row->userId] ?? 0),
+            static fn (ApiUsageUserStats $row): ApiUsageUserStats => $row->withPreviousCalls($previousCalls[$row->userId] ?? 0),
         );
     }
 
     /**
-     * @return Collection<int, ApiUsageToolRow>
+     * @return Collection<int, ApiUsageToolStats>
      */
     public function findToolRows(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
@@ -115,7 +115,7 @@ final readonly class ApiUsageHourlyFinder
     }
 
     /**
-     * @return Collection<int, ApiUsageClientRow>
+     * @return Collection<int, ApiUsageClientStats>
      */
     public function findClientRows(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
@@ -123,7 +123,7 @@ final readonly class ApiUsageHourlyFinder
     }
 
     /**
-     * @return Collection<int, ApiUsageConnectionRow>
+     * @return Collection<int, ApiUsageConnectionStats>
      */
     public function findConnectionRows(ApiUsageHourlyFilter $filter): Collection
     {
