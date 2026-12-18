@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Mcp\Event\Listener;
 
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
+use AnzuSystems\CommonBundle\Helper\ClientIpHelper;
 use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
 use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
@@ -49,7 +50,7 @@ final readonly class McpRejectedRequestListener
             return;
         }
         $userId = $this->resolveUserId();
-        $limiterKey = sprintf(self::LIMITER_KEY_FORMAT, $apiLogEvent->value, $userId ?? $request->getClientIp());
+        $limiterKey = sprintf(self::LIMITER_KEY_FORMAT, $apiLogEvent->value, $userId ?? ClientIpHelper::createNetworkKey($request));
         if (false === $this->apiLogRecordLimiter->isAccepted($limiterKey)) {
             return;
         }
