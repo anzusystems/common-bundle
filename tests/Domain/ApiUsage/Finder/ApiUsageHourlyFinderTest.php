@@ -63,10 +63,13 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
     public function testTotals(array $filterValues, bool $emptyRange, array $expected): void
     {
         $this->insertTotalsRows();
-        $filter = new ApiUsageHourlyFilter(...$filterValues, channel: ApiLogChannel::Mcp, from: self::createHour(0), until: self::createHour(24));
-        if ($emptyRange) {
-            $filter = $filter->withRange(self::createHour(-48), self::createHour(-24));
-        }
+        $fromHour = $emptyRange ? -48 : 0;
+        $filter = new ApiUsageHourlyFilter(
+            ...$filterValues,
+            channel: ApiLogChannel::Mcp,
+            from: self::createHour($fromHour),
+            until: self::createHour($fromHour + 24),
+        );
 
         $totals = $this->finder->findTotals($filter);
 
@@ -214,7 +217,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         $this->insertRow(hour: self::createHour(8), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: null, denied: 1);
         $this->insertRow(hour: self::createHour(-20), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 7);
         $filter = self::createFilter();
-        $previousFilter = $filter->withRange(self::createHour(-24), self::createHour(0));
+        $previousFilter = $filter->createPreviousPeriodFilter();
 
         $rows = $this->finder->findUserRows(filter: $filter, previousFilter: $previousFilter, limit: 10);
         $limitedRows = $this->finder->findUserRows(filter: $filter, previousFilter: $previousFilter, limit: 1);

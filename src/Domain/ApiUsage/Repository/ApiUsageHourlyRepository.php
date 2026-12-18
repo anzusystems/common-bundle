@@ -46,19 +46,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string ALIAS = 'apiUsageHourly';
     private const string DAY_EPOCH = '1970-01-01';
     private const string TIMEZONE_UTC = 'UTC';
-    private const string BREAKDOWN_ITEM_VALUE_TYPE = 'VARCHAR(' . ApiLog::USER_AGENT_MAX_LENGTH . ')';
-    private const string BREAKDOWN_VALUES_SQL = <<<'SQL'
-            SELECT {credentialType} AS {resultCredentialType}, {credentialId} AS {resultCredentialId}, jt.{resultItemValue},
-                SUM(jt.item_count) AS total
-            FROM {table} h,
-                JSON_TABLE({breakdown}, '$.{breakdownField}[*]' COLUMNS (
-                    {resultItemValue} {itemValueType} PATH '$.value',
-                    item_count INT PATH '$.count'
-                )) jt
-            WHERE {channel} = :channel AND {hour} >= :from AND {hour} < :until AND ({credentials})
-            GROUP BY {credentialType}, {credentialId}, jt.{resultItemValue}
-            ORDER BY total DESC, jt.{resultItemValue}
-        SQL;
 
     private const string FIELD_ID = 'id';
     private const string FIELD_HOUR = 'hour';
@@ -105,9 +92,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string RESULT_ACTIVE_USERS = 'activeUsers';
     private const string RESULT_ACTIVE_OAUTH = 'activeOAuthConnections';
     private const string RESULT_ACTIVE_PATS = 'activePersonalAccessTokens';
-    private const string NATIVE_CREDENTIAL_TYPE = 'credential_type';
-    private const string NATIVE_CREDENTIAL_ID = 'credential_id';
-    private const string NATIVE_ITEM_VALUE = 'item_value';
 
     /**
      * @param class-string<AbstractApiUsageHourly> $entityClass
@@ -733,30 +717,29 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             $params['ids' . $index] = $credentialIdsByType[$credentialType];
             $types['ids' . $index] = ArrayParameterType::INTEGER;
         }
-        $sql = strtr(
-            self::BREAKDOWN_VALUES_SQL,
-            [
-                '{credentialType}' => $column(self::FIELD_CREDENTIAL_TYPE),
-                '{credentialId}' => $column(self::FIELD_CREDENTIAL_ID),
-                '{table}' => $metadata->getTableName(),
-                '{breakdown}' => $column(self::FIELD_BREAKDOWN),
-                '{breakdownField}' => $field,
-                '{itemValueType}' => self::BREAKDOWN_ITEM_VALUE_TYPE,
-                '{channel}' => $column(self::FIELD_CHANNEL),
-                '{hour}' => $column(self::FIELD_HOUR),
-                '{credentials}' => implode(' OR ', $conditions),
-                '{resultCredentialType}' => self::NATIVE_CREDENTIAL_TYPE,
-                '{resultCredentialId}' => self::NATIVE_CREDENTIAL_ID,
-                '{resultItemValue}' => self::NATIVE_ITEM_VALUE,
-            ],
-        );
+        $credentials = implode(' OR ', $conditions);
+        $itemValueLength = ApiLog::USER_AGENT_MAX_LENGTH;
+        $sql = <<<SQL
+            SELECT {$column(self::FIELD_CREDENTIAL_TYPE)} AS credential_type, {$column(self::FIELD_CREDENTIAL_ID)} AS credential_id,
+                jt.item_value, SUM(jt.item_count) AS total
+            FROM {$metadata->getTableName()} h,
+                JSON_TABLE({$column(self::FIELD_BREAKDOWN)}, '$.{$field}[*]' COLUMNS (
+                    item_value VARCHAR({$itemValueLength}) PATH '$.value',
+                    item_count INT PATH '$.count'
+                )) jt
+            WHERE {$column(self::FIELD_CHANNEL)} = :channel
+                AND {$column(self::FIELD_HOUR)} >= :from AND {$column(self::FIELD_HOUR)} < :until
+                AND ({$credentials})
+            GROUP BY {$column(self::FIELD_CREDENTIAL_TYPE)}, {$column(self::FIELD_CREDENTIAL_ID)}, jt.item_value
+            ORDER BY total DESC, jt.item_value
+            SQL;
         $values = [];
         foreach ($this->getEntityManager()->getConnection()->executeQuery(sql: $sql, params: $params, types: $types)->iterateAssociative() as $result) {
             $key = ApiLogCredential::createKey(
-                type: McpAuthMethod::from((string) $result[self::NATIVE_CREDENTIAL_TYPE]),
-                id: (int) $result[self::NATIVE_CREDENTIAL_ID],
+                type: McpAuthMethod::from((string) $result['credential_type']),
+                id: (int) $result['credential_id'],
             );
-            $values[$key][] = $this->readNullableString($result[self::NATIVE_ITEM_VALUE]);
+            $values[$key][] = $this->readNullableString($result['item_value']);
         }
 
         return $values;

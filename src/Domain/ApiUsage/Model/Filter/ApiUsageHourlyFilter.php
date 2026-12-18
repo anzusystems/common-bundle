@@ -21,11 +21,13 @@ final readonly class ApiUsageHourlyFilter
     ) {
     }
 
-    public function withRange(DateTimeImmutable $from, DateTimeImmutable $until): self
+    public function createPreviousPeriodFilter(): self
     {
+        $periodSeconds = $this->until->getTimestamp() - $this->from->getTimestamp();
+
         return clone($this, [
-            'from' => $from,
-            'until' => $until,
+            'from' => $this->from->modify(sprintf('-%d seconds', $periodSeconds)),
+            'until' => $this->from,
         ]);
     }
 }

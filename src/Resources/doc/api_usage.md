@@ -111,7 +111,8 @@ its steps; `false` means another process took the lock over, and the detector st
 
 `ApiUsageHourlyFinder` reads the summary for an admin API. Each method takes an `ApiUsageHourlyFilter`: `channel`,
 the `from` and `until` hours, and optionally `userId` or one connection (`credentialType`, `credentialId`) or
-`credentialName`. `withRange()` gives the same filter for another range, such as the previous period.
+`credentialName`. `createPreviousPeriodFilter()` gives the same filter for the equally long period that ends at
+`from`.
 
 * `findTotals()`: `ApiUsageTotals` of the filter.
 * `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
