@@ -11,6 +11,7 @@ use Symfony\Component\TypeInfo\TypeIdentifier;
 
 /**
  * An array with keys reaches JSON as an object; RawArrayHandler passes it the same way but describes it as a list.
+ * An empty array would become a JSON list, so it is replaced by an empty object.
  */
 final class RawObjectHandler extends AbstractHandler
 {
@@ -20,11 +21,16 @@ final class RawObjectHandler extends AbstractHandler
     }
 
     /**
-     * @return array<array-key, mixed>|null
+     * @return array<array-key, mixed>|object|null
      */
-    public function serialize(mixed $value, Metadata $metadata, SerializationContext $context): ?array
+    public function serialize(mixed $value, Metadata $metadata, SerializationContext $context): array|object|null
     {
-        return $this->rawArrayHandler->serialize(value: $value, metadata: $metadata, context: $context);
+        $array = $this->rawArrayHandler->serialize(value: $value, metadata: $metadata, context: $context);
+        if (is_array($array) && empty($array)) {
+            return (object) [];
+        }
+
+        return $array;
     }
 
     /**

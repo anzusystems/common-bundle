@@ -49,7 +49,7 @@ final class CreateApiLogCollectionCommand extends Command
     private function createCollection(SymfonyStyle $io): void
     {
         if ($this->existsCollection()) {
-            $io->writeln(sprintf('Collection "%s" already exists.', $this->apiLogCollectionName));
+            $this->reportExistingCollection($io);
 
             return;
         }
@@ -59,11 +59,16 @@ final class CreateApiLogCollectionCommand extends Command
             if (self::NAMESPACE_EXISTS_ERROR_CODE !== $exception->getCode()) {
                 throw $exception;
             }
-            $io->writeln(sprintf('Collection "%s" already exists.', $this->apiLogCollectionName));
+            $this->reportExistingCollection($io);
 
             return;
         }
         $io->writeln(sprintf('Created collection "%s".', $this->apiLogCollectionName));
+    }
+
+    private function reportExistingCollection(SymfonyStyle $io): void
+    {
+        $io->writeln(sprintf('Collection "%s" already exists.', $this->apiLogCollectionName));
     }
 
     private function createTtlIndex(SymfonyStyle $io): void

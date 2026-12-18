@@ -9,14 +9,12 @@ use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
-use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawObjectHandler;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 use DateTimeImmutable;
 use MongoDB\BSON\ObjectId;
 use MongoDB\BSON\UTCDateTime;
-use UnexpectedValueException;
 
 final class ApiLog
 {
@@ -152,14 +150,9 @@ final class ApiLog
      */
     public static function createFromDocument(array $document): self
     {
-        $datetime = $document[self::FIELD_DATETIME];
-        if (false === $datetime instanceof UTCDateTime) {
-            throw new UnexpectedValueException(sprintf('The API log document has no "%s" date.', self::FIELD_DATETIME));
-        }
-
         return new self(
             id: (string) $document[self::FIELD_ID],
-            datetime: DateTimeImmutable::createFromInterface($datetime->toDateTime()),
+            datetime: ApiLogResultHelper::createDatetime($document[self::FIELD_DATETIME]),
             channel: ApiLogChannel::from((string) $document[self::FIELD_CHANNEL]),
             event: ApiLogEvent::from((string) $document[self::FIELD_EVENT]),
             outcome: ApiLogOutcome::from((string) $document[self::FIELD_OUTCOME]),
@@ -218,7 +211,6 @@ final class ApiLog
      */
     private function fillFromDocument(array $document): self
     {
-        $this->subject = $this->readSubject($document[self::FIELD_SUBJECT] ?? null);
         $this->userId = ApiLogResultHelper::readInt($document, self::FIELD_USER_ID);
         $this->credential = $this->readCredential($document[self::FIELD_CREDENTIAL] ?? null);
         $this->client = $this->readClient($document[self::FIELD_CLIENT] ?? null);
@@ -240,18 +232,6 @@ final class ApiLog
         $this->userAgent = ApiLogResultHelper::readString($document, self::FIELD_USER_AGENT);
 
         return $this;
-    }
-
-    private function readSubject(mixed $subject): ?ApiLogSubject
-    {
-        if (false === is_array($subject)) {
-            return null;
-        }
-
-        return new ApiLogSubject(
-            type: ApiLogSubjectType::from((string) $subject[self::KEY_TYPE]),
-            id: (int) $subject[self::KEY_ID],
-        );
     }
 
     private function readCredential(mixed $credential): ?ApiLogCredential

@@ -23,7 +23,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final class ProcessApiUsageCommand extends Command
 {
     public const string ERROR_YESTERDAY_WITH_RANGE = 'Use --yesterday or --from and --to, not both.';
-    public const string ERROR_INVALID_RANGE = 'Both --from and --to must be UTC days YYYY-MM-DD, --to not before --from, within the retention of the API log.';
+    public const string ERROR_INVALID_RANGE = 'Both --from and --to must be UTC days YYYY-MM-DD, --to not before --from and not after today, --from not before the first day the API log still holds whole.';
     public const string LOG_LOCKED = 'API usage process skipped: another run holds the lock.';
 
     private const string DAY_FORMAT = 'Y-m-d';
@@ -46,7 +46,7 @@ final class ProcessApiUsageCommand extends Command
         ?string $to = null,
     ): int {
         AnzuApp::throwOnReadOnlyMode();
-        $hasRange = null !== $from || null !== $to;
+        $hasRange = is_string($from) || is_string($to);
         if ($yesterday && $hasRange) {
             $io->error(self::ERROR_YESTERDAY_WITH_RANGE);
 
@@ -68,7 +68,7 @@ final class ProcessApiUsageCommand extends Command
         }
         $firstDay = $this->createDay($from);
         $lastDay = $this->createDay($to);
-        if (null === $firstDay || null === $lastDay || $lastDay < $firstDay || $firstDay < $this->createRetentionStart()) {
+        if (null === $firstDay || null === $lastDay || false === $this->isRangeInApiLog(firstDay: $firstDay, lastDay: $lastDay)) {
             $io->error(self::ERROR_INVALID_RANGE);
 
             return Command::INVALID;
@@ -109,9 +109,11 @@ final class ProcessApiUsageCommand extends Command
         return $day;
     }
 
-    private function createRetentionStart(): DateTimeImmutable
+    private function isRangeInApiLog(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): bool
     {
-        return new DateTimeImmutable('today', new DateTimeZone(self::TIMEZONE_UTC))
-            ->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS));
+        $today = new DateTimeImmutable('today', new DateTimeZone(self::TIMEZONE_UTC));
+        $firstWholeDay = $today->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS - 1));
+
+        return $firstDay >= $firstWholeDay && $lastDay >= $firstDay && $lastDay <= $today;
     }
 }

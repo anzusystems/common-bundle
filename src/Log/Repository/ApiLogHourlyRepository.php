@@ -32,6 +32,9 @@ use MongoDB\Collection as MongoCollection;
 
 final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
 {
+    // How many aggregations findAllHourlyGroupsByWindow() runs, each with its own time limit.
+    public const int HOURLY_GROUPS_AGGREGATIONS = 6;
+
     private const string KEY_GROUP = 'group';
     private const string RESULT_VALUES = 'values';
     private const string RESULT_DISTINCT = 'distinct';
@@ -61,11 +64,12 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
             limit: ApiLogHourlyGroup::FAILURE_REASONS_MAX,
             maxTimeMs: $maxTimeMs,
         );
-        $countries = $this->findHourlyValueCounts(query: Query::query(...$windowQueries), field: ApiLog::FIELD_COUNTRY, limit: ApiLogHourlyGroup::COUNTRIES_MAX, maxTimeMs: $maxTimeMs);
-        $asns = $this->findHourlyValueCounts(query: Query::query(...$windowQueries), field: ApiLog::FIELD_ASN, limit: ApiLogHourlyGroup::ASNS_MAX, maxTimeMs: $maxTimeMs);
-        $userAgents = $this->findHourlyValueCounts(query: Query::query(...$windowQueries), field: ApiLog::FIELD_USER_AGENT, limit: ApiLogHourlyGroup::USER_AGENTS_MAX, maxTimeMs: $maxTimeMs);
+        $originQueries = [...$windowQueries, ApiLog::FIELD_EVENT => Query::ne(ApiLogEvent::Connection->value)];
+        $countries = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_COUNTRY, limit: ApiLogHourlyGroup::COUNTRIES_MAX, maxTimeMs: $maxTimeMs);
+        $asns = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_ASN, limit: ApiLogHourlyGroup::ASNS_MAX, maxTimeMs: $maxTimeMs);
+        $userAgents = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_USER_AGENT, limit: ApiLogHourlyGroup::USER_AGENTS_MAX, maxTimeMs: $maxTimeMs);
         $ips = $this->findHourlyValueCounts(
-            query: Query::query(...$windowQueries, ...[ApiLog::FIELD_IP => Query::ne(null)]),
+            query: Query::query(...$originQueries, ...[ApiLog::FIELD_IP => Query::ne(null)]),
             field: ApiLog::FIELD_IP,
             limit: ApiLogHourlyGroup::IPS_MAX,
             maxTimeMs: $maxTimeMs,

@@ -54,7 +54,7 @@ final class ApiLogRecordLimiterTest extends TestCase
      */
     public function testUnavailableLockOfTheRateLimiterAcceptsTheRecord(Throwable $lockError): void
     {
-        $limiter = new ApiLogRecordLimiter(self::createFailingRateLimiterFactory($lockError));
+        $limiter = new ApiLogRecordLimiter($this->createFailingRateLimiterFactory($lockError));
 
         self::assertTrue($limiter->isAccepted(self::KEY));
     }
@@ -70,7 +70,7 @@ final class ApiLogRecordLimiterTest extends TestCase
         ];
     }
 
-    private static function createFailingRateLimiterFactory(Throwable $lockError): RateLimiterFactoryInterface
+    private function createFailingRateLimiterFactory(Throwable $lockError): RateLimiterFactoryInterface
     {
         return new readonly class($lockError) implements RateLimiterFactoryInterface {
             public function __construct(

@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Mcp\Resolver;
 use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolCallRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolInputException;
+use AnzuSystems\CommonBundle\Mcp\Model\McpToolError;
 use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Pagination\Keyset\Exception\InvalidCursorException;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -30,30 +31,20 @@ final readonly class McpToolErrorResolver
     ) {
     }
 
-    public function resolveRejectionMessage(Throwable $exception): ?string
+    /**
+     * @return McpToolError|null null for an unexpected exception, an internal error
+     */
+    public function resolveError(Throwable $exception): ?McpToolError
     {
         return match (true) {
-            $exception instanceof McpToolCallRejectedException,
-            $exception instanceof McpToolInputException => $exception->getMessage(),
-            $exception instanceof ValidationException => $this->formatValidationException($exception),
-            $exception instanceof InvalidCursorException => $this->formatInvalidArguments([
+            $exception instanceof McpToolCallRejectedException => new McpToolError(message: $exception->getMessage(), errorCode: $exception->errorCode),
+            $exception instanceof McpToolInputException => $this->createInvalidInputError($exception->getMessage()),
+            $exception instanceof ValidationException => $this->createInvalidInputError($this->formatValidationException($exception)),
+            $exception instanceof InvalidCursorException => $this->createInvalidInputError($this->formatInvalidArguments([
                 sprintf(self::VIOLATION_FORMAT, self::CURSOR_ARGUMENT, $exception->getMessage()),
-            ]),
-            $exception instanceof AccessDeniedException => self::ACCESS_DENIED_MESSAGE,
-            default => null,
-        };
-    }
-
-    public function resolveErrorCode(Throwable $exception): McpToolErrorCode
-    {
-        return match (true) {
-            $exception instanceof McpToolCallRejectedException => $exception->errorCode,
-            $exception instanceof AccessDeniedException => McpToolErrorCode::AccessDenied,
-            $exception instanceof McpToolInputException,
-            $exception instanceof ValidationException,
-            $exception instanceof InvalidCursorException => McpToolErrorCode::InvalidInput,
-            null !== $this->resolveBackendMessage($exception) => McpToolErrorCode::BackendError,
-            default => McpToolErrorCode::InternalError,
+            ])),
+            $exception instanceof AccessDeniedException => new McpToolError(message: self::ACCESS_DENIED_MESSAGE, errorCode: McpToolErrorCode::AccessDenied),
+            default => $this->resolveBackendError($exception),
         };
     }
 
@@ -76,6 +67,18 @@ final readonly class McpToolErrorResolver
         }
 
         return $this->formatInvalidArguments($messages);
+    }
+
+    private function resolveBackendError(Throwable $exception): ?McpToolError
+    {
+        $message = $this->resolveBackendMessage($exception);
+
+        return is_string($message) ? new McpToolError(message: $message, errorCode: McpToolErrorCode::BackendError) : null;
+    }
+
+    private function createInvalidInputError(string $message): McpToolError
+    {
+        return new McpToolError(message: $message, errorCode: McpToolErrorCode::InvalidInput);
     }
 
     private function formatValidationException(ValidationException $exception): string

@@ -135,7 +135,10 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
                     name: str_repeat('n', ApiLogClient::NAME_MAX_LENGTH + 1),
                     version: str_repeat('v', ApiLogClient::VERSION_MAX_LENGTH + 1),
                 ),
-                params: ['text' => str_repeat('t', ApiLog::PARAMS_TEXT_MAX_LENGTH + 1)],
+                params: [
+                    'text' => str_repeat('t', ApiLog::PARAMS_TEXT_MAX_LENGTH + 1),
+                    'nested' => ['text' => str_repeat('n', ApiLog::PARAMS_MAX_BYTES + 1)],
+                ],
                 write: false,
                 durationMs: 3,
             ),
@@ -148,6 +151,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
 
         $document = $this->findApiLogDocuments()[0];
         self::assertSame(ApiLog::PARAMS_TEXT_MAX_LENGTH, mb_strlen($document[ApiLog::FIELD_PARAMS]['text']));
+        self::assertSame(ApiLog::PARAMS_TEXT_MAX_LENGTH, mb_strlen($document[ApiLog::FIELD_PARAMS]['nested']['text']));
         self::assertSame(ApiLog::ERROR_MAX_LENGTH, mb_strlen($document[ApiLog::FIELD_ERROR]));
         self::assertSame(ApiLog::USER_AGENT_MAX_LENGTH, mb_strlen($document[ApiLog::FIELD_USER_AGENT]));
         self::assertSame(ApiLogClient::NAME_MAX_LENGTH, mb_strlen($document[ApiLog::FIELD_CLIENT][ApiLog::KEY_NAME]));
@@ -159,11 +163,11 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
      */
     public function testParamsOverTheByteLimitAreReplacedByTheirLength(int $bytes, bool $expectedTruncated): void
     {
-        $params = self::createParamsOfBytes($bytes);
-        self::assertSame($bytes, strlen(json_encode($params, JSON_THROW_ON_ERROR)));
+        $params = $this->createParamsOfBytes($bytes);
+        self::assertSame($bytes, json_encode($params, JSON_THROW_ON_ERROR) |> strlen(...));
 
         $this->collector->recordConnectionEvent(
-            connection: self::createConnection(),
+            connection: $this->createConnection(),
             userId: self::USER_ID,
             operation: ApiLogConnectionOperation::Created,
             params: $params,
@@ -192,7 +196,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     public function testConnectionEventIsWrittenWithItsConnection(?array $params): void
     {
         $this->collector->recordConnectionEvent(
-            connection: self::createConnection(),
+            connection: $this->createConnection(),
             userId: self::USER_ID,
             operation: ApiLogConnectionOperation::Revoked,
             params: $params,
@@ -242,7 +246,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
             channel: ApiLogChannel::Mcp,
             failureReason: self::FAILURE_REASON,
             tokenKind: self::TOKEN_KIND,
-            connection: self::createConnection(),
+            connection: $this->createConnection(),
             userId: self::USER_ID,
         ));
 
@@ -282,7 +286,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         self::assertSame([], $this->findApiLogDocuments());
     }
 
-    private static function createConnection(): McpConnection
+    private function createConnection(): McpConnection
     {
         return new McpConnection(
             authMethod: McpAuthMethod::PersonalAccessToken,
@@ -295,10 +299,10 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     /**
      * @return array{values: list<string>}
      */
-    private static function createParamsOfBytes(int $bytes): array
+    private function createParamsOfBytes(int $bytes): array
     {
         $values = array_fill(start_index: 0, count: 16, value: str_repeat('x', ApiLog::PARAMS_TEXT_MAX_LENGTH));
-        $baseBytes = strlen(json_encode(['values' => $values], JSON_THROW_ON_ERROR));
+        $baseBytes = json_encode(['values' => $values], JSON_THROW_ON_ERROR) |> strlen(...);
         $values[] = str_repeat('x', $bytes - $baseBytes - 3);
 
         return ['values' => $values];

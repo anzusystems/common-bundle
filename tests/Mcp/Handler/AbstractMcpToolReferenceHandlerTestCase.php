@@ -233,7 +233,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         LoggerInterface $logger = new NullLogger(),
         bool $writeConfirmation = true,
         bool $apiLogEnabled = false,
-        ?McpConnectionProviderInterface $connectionProvider = null,
     ): McpToolReferenceHandler {
         return $this->createHandler(
             tool: new ExampleWriteTool(function (): McpLogsByContextResponse {
@@ -261,7 +260,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
             fallbackLocale: $fallbackLocale,
             logger: $logger,
             writeConfirmation: $writeConfirmation,
-            connectionProvider: $connectionProvider,
             apiLogEnabled: $apiLogEnabled,
         );
     }

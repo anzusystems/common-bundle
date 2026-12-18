@@ -263,12 +263,15 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
         Closure $callTool,
         McpToolErrorCode $expectedErrorCode,
         ApiLogOutcome $expectedOutcome,
+        int $expectedRecords = 1,
     ): void {
         $result = $callTool($this);
 
         self::assertTrue($result->isError);
         self::assertSame([], $this->insertedDocuments);
-        $record = array_last($this->getSentApiLogRecords());
+        $records = $this->getSentApiLogRecords();
+        self::assertCount($expectedRecords, $records);
+        $record = array_last($records);
         self::assertIsArray($record);
         self::assertSame(ApiLogEvent::ToolCall->value, $record[ApiLog::FIELD_EVENT]);
         self::assertSame($expectedErrorCode->value, $record[ApiLog::FIELD_ERROR_CODE]);
@@ -277,7 +280,7 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
     }
 
     /**
-     * @return array<string, array{Closure(self): CallToolResult, McpToolErrorCode, ApiLogOutcome}>
+     * @return array<string, array{0: Closure(self): CallToolResult, 1: McpToolErrorCode, 2: ApiLogOutcome, 3?: int}>
      */
     public static function failedCallProvider(): array
     {
@@ -317,6 +320,7 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                 },
                 McpToolErrorCode::WriteLimitExceeded,
                 ApiLogOutcome::Limited,
+                2,
             ],
             'invalid input' => [
                 static fn (self $test): CallToolResult => $test->callTool(

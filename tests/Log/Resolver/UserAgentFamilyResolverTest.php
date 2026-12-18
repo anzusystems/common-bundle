@@ -32,6 +32,7 @@ final class UserAgentFamilyResolverTest extends TestCase
             'browser' => ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', UserAgentFamilyResolver::FAMILY_BROWSER],
             'client without a slash' => ['Go-http-client 1.1', 'go-http-client'],
             'empty' => ['', UserAgentFamilyResolver::FAMILY_UNKNOWN],
+            'only a slash' => ['/', UserAgentFamilyResolver::FAMILY_UNKNOWN],
             'spaces' => ['   ', UserAgentFamilyResolver::FAMILY_UNKNOWN],
             'missing' => [null, UserAgentFamilyResolver::FAMILY_UNKNOWN],
         ];

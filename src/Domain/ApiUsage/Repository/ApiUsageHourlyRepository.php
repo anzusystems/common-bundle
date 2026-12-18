@@ -41,8 +41,7 @@ use UnexpectedValueException;
  */
 final class ApiUsageHourlyRepository extends AbstractAnzuRepository
 {
-    public const int INSERT_BATCH_SIZE = 500;
-
+    private const int INSERT_BATCH_SIZE = 500;
     private const string ALIAS = 'apiUsageHourly';
     private const string DAY_EPOCH = '1970-01-01';
     private const string TIMEZONE_UTC = 'UTC';
@@ -872,6 +871,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
                 ? $series->credentialName
                 : $series->credentialId;
         }
+
         return $this->addCredentialTypeCondition(
             queryBuilder: $queryBuilder,
             valueField: $seriesBy->is(ApiUsageSeriesBy::Client) ? self::FIELD_CREDENTIAL_NAME : self::FIELD_CREDENTIAL_ID,
@@ -1013,11 +1013,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
 
     private function createAuthMethod(mixed $value): McpAuthMethod
     {
-        if ($value instanceof McpAuthMethod) {
-            return $value;
+        if (false === $value instanceof McpAuthMethod) {
+            throw new UnexpectedValueException(sprintf('Unsupported API usage credential type "%s".', get_debug_type($value)));
         }
 
-        return McpAuthMethod::from((string) $value);
+        return $value;
     }
 
     private function createDatetime(mixed $value): DateTimeImmutable

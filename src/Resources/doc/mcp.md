@@ -967,7 +967,8 @@ bounds the query, and each index would be written with every record.
 of rejected requests; the host sets the count and the interval. `ApiLogRecordLimiter::isAccepted(string $key)` consumes
 one token of it for the key: `false` means the record is not written. Without the option every record is accepted, and
 an unavailable lock of the limiter accepts the record too. `McpRejectedRequestListener` keys the `accessDenied` and
-`rateLimited` records by `"{event}:{userId}"` or, without a user, `"{event}:{ip}"`.
+`rateLimited` records by `"{event}:{userId}"` or, without a user, `"{event}:{network}"`, where the network is
+`ClientIpHelper::createNetworkKey()`: the IPv4 address or the IPv6 /64 network of the client.
 
 For other bundles:
 
@@ -995,9 +996,9 @@ summary. The filters in `Log\Model\Filter` are request DTOs a controller takes w
 A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take
 `outcomes[]=ok&outcomes[]=error`, `contextIds` and `failureReasons` only the commas. An unknown enum value or date fails
 the deserialization with a 422. `limit` (1–100, 20 by default), `offset` (at least 0) and the 50 `contextIds` are
-`#[Assert]` constraints: the controller validates the filter, and a value out of range is a 422 too. An unknown parameter
-is ignored and the order is fixed. The window starts at `from`, at most `ApiLog::RETENTION_DAYS` back, and ends at `to`
-or now; the channel defaults to `mcp`.
+`#[Assert]` constraints: `ApiLogFinder` validates the filter before the query, and a value out of range is a 422 too. An
+unknown parameter is ignored and the order is fixed. The window starts at `from`, at most `ApiLog::RETENTION_DAYS` back,
+and ends at `to` or now; the channel defaults to `mcp`.
 
 Deployment: deploy the release with `enabled: false` first, so every worker knows `ApiLogMessage`, then turn it on.
 Before a revert set `enabled: false`, deploy and wait until the log transport is empty; an older worker cannot decode

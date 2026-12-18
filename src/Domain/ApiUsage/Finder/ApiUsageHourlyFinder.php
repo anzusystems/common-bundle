@@ -48,7 +48,8 @@ final readonly class ApiUsageHourlyFinder
         $segments = empty($daySegments) ? [null] : $daySegments;
         $pointsByKey = [];
         $otherPoints = [];
-        foreach ($segments as $daySegment) {
+        foreach ($segments as $segmentIndex => $daySegment) {
+            $previousSegment = $segments[$segmentIndex - 1] ?? null;
             $segmentSeries = $this->apiUsageHourlyRepository->findAllSeriesPointsByFilter(
                 filter: $filter,
                 seriesBy: $seriesBy,
@@ -56,7 +57,12 @@ final readonly class ApiUsageHourlyFinder
                 daySegment: $daySegment,
             );
             foreach ($segmentSeries as $index => $series) {
-                $pointsByKey[$index] = $this->addPoints(points: $pointsByKey[$index] ?? [], newPoints: $series->points, daySegment: $daySegment);
+                $pointsByKey[$index] = $this->addPoints(
+                    points: $pointsByKey[$index] ?? [],
+                    newPoints: $series->points,
+                    daySegment: $daySegment,
+                    previousSegment: $previousSegment,
+                );
             }
             if ($keySeries->count() < $limit) {
                 continue;
@@ -70,6 +76,7 @@ final readonly class ApiUsageHourlyFinder
                     daySegment: $daySegment,
                 ),
                 daySegment: $daySegment,
+                previousSegment: $previousSegment,
             );
         }
         /** @var Collection<int, ApiUsageKeySeries> $keySeriesWithPoints */
@@ -175,24 +182,35 @@ final readonly class ApiUsageHourlyFinder
     }
 
     /**
-     * A day split by a change of the time offset comes from two segments; its point keeps the at of the earlier one.
-     *
      * @param array<int, ApiUsagePoint> $points
      * @param iterable<ApiUsagePoint> $newPoints
      *
      * @return array<int, ApiUsagePoint>
      */
-    private function addPoints(array $points, iterable $newPoints, ?ApiUsageDaySegment $daySegment): array
+    private function addPoints(array $points, iterable $newPoints, ?ApiUsageDaySegment $daySegment, ?ApiUsageDaySegment $previousSegment): array
     {
         foreach ($newPoints as $point) {
             $key = $this->createPointKey(point: $point, daySegment: $daySegment);
-            $existing = $points[$key] ?? null;
-            $points[$key] = null === $existing
-                ? $point
-                : new ApiUsagePoint(at: $existing->at, calls: $existing->calls + $point->calls);
+            $points[$key] = new ApiUsagePoint(
+                at: $this->resolvePointAt(point: $point, daySegment: $daySegment, previousSegment: $previousSegment),
+                calls: ($points[$key]->calls ?? 0) + $point->calls,
+            );
         }
 
         return $points;
+    }
+
+    /**
+     * A change of the time offset splits its day into two segments; the midnight of that day has the offset of the
+     * earlier one.
+     */
+    private function resolvePointAt(ApiUsagePoint $point, ?ApiUsageDaySegment $daySegment, ?ApiUsageDaySegment $previousSegment): DateTimeImmutable
+    {
+        if (null === $daySegment || null === $previousSegment || $point->at >= $daySegment->from) {
+            return $point->at;
+        }
+
+        return $point->at->modify(sprintf('%+d seconds', $daySegment->utcOffsetSeconds - $previousSegment->utcOffsetSeconds));
     }
 
     private function createPointKey(ApiUsagePoint $point, ?ApiUsageDaySegment $daySegment): int

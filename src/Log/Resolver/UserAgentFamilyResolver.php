@@ -29,7 +29,9 @@ final readonly class UserAgentFamilyResolver
             return self::FAMILY_BROWSER;
         }
 
-        return mb_strtolower((string) strtok($userAgent, self::TOKEN_SEPARATORS));
+        $token = strtok($userAgent, self::TOKEN_SEPARATORS);
+
+        return false === $token ? self::FAMILY_UNKNOWN : mb_strtolower($token);
     }
 
     /**

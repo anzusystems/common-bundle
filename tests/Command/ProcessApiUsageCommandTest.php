@@ -25,6 +25,7 @@ use AnzuSystems\CommonBundle\Util\ResourceLocker;
 use AnzuSystems\SerializerBundle\Serializer;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\Common\Collections\Order;
 use Doctrine\ORM\EntityManagerInterface;
 use Redis;
 use RuntimeException;
@@ -89,15 +90,15 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         array $expectedHourModifiers,
         string $expectedOutput,
     ): void {
-        $anchorTime = self::createAnchor($anchor);
+        $anchorTime = $this->createAnchor($anchor);
         foreach ($recordModifiers as $modifier) {
             $this->insertApiLogs($this->createToolCall($anchorTime->modify($modifier)));
         }
 
-        $tester = $this->executeCommand(self::resolveOptions($options));
+        $tester = $this->executeCommand($this->resolveOptions($options));
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
-        self::assertStringContainsString($expectedOutput, self::normalizeDisplay($tester));
+        self::assertStringContainsString($expectedOutput, $this->normalizeDisplay($tester));
         self::assertSame(
             array_map(static fn (string $modifier): string => $anchorTime->modify($modifier)->format(self::HOUR_FORMAT), $expectedHourModifiers),
             array_map(static fn (AbstractApiUsageHourly $row): string => $row->getHour()->format(self::HOUR_FORMAT), $this->findRows()),
@@ -131,6 +132,20 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 ['-3 days +1 hour', '-2 days +22 hours'],
                 'Recomputed 2 hourly API usage rows.',
             ],
+            'oldest day whole in the API log' => [
+                ['--from' => '-30 days', '--to' => '-30 days'],
+                self::ANCHOR_DAY,
+                ['-30 days +1 hour'],
+                ['-30 days +1 hour'],
+                'Recomputed 1 hourly API usage rows.',
+            ],
+            'today' => [
+                ['--from' => '+0 days', '--to' => '+0 days'],
+                self::ANCHOR_DAY,
+                ['+0 minutes'],
+                ['+0 minutes'],
+                'Recomputed 1 hourly API usage rows.',
+            ],
         ];
     }
 
@@ -141,12 +156,12 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      */
     public function testInvalidOptionsAreRefused(array $options, string $expectedError): void
     {
-        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour')));
+        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour')));
 
-        $tester = $this->executeCommand(self::resolveOptions($options));
+        $tester = $this->executeCommand($this->resolveOptions($options));
 
         self::assertSame(Command::INVALID, $tester->getStatusCode());
-        self::assertStringContainsString($expectedError, self::normalizeDisplay($tester));
+        self::assertStringContainsString($expectedError, $this->normalizeDisplay($tester));
         self::assertSame([], $this->findRows());
     }
 
@@ -160,14 +175,15 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             'only from' => [['--from' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
             'only to' => [['--to' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
             'to before from' => [['--from' => '-1 day', '--to' => '-2 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'from older than the retention' => [['--from' => '-32 days', '--to' => '-31 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'from already partly deleted from the API log' => [['--from' => '-31 days', '--to' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'to after today' => [['--from' => '-1 day', '--to' => '+1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
             'invalid day' => [['--from' => '2026-13-01', '--to' => '2026-13-01'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
         ];
     }
 
     public function testRepeatedRunReplacesOnlyTheChangedHour(): void
     {
-        $hour = self::createAnchor(self::ANCHOR_HOUR);
+        $hour = $this->createAnchor(self::ANCHOR_HOUR);
         $this->insertApiLogs(
             $this->createToolCall($hour->modify('-2 hours +1 minute')),
             $this->createToolCall($hour->modify('-1 hour +1 minute')),
@@ -177,13 +193,13 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
         $tester = $this->executeCommand([]);
 
-        self::assertStringContainsString('Recomputed 0 hourly API usage rows.', self::normalizeDisplay($tester));
+        self::assertStringContainsString('Recomputed 0 hourly API usage rows.', $this->normalizeDisplay($tester));
         self::assertSame($ids, $this->findRowIdsByHour());
 
         $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +2 minutes')));
         $tester = $this->executeCommand([]);
 
-        self::assertStringContainsString('Recomputed 1 hourly API usage rows.', self::normalizeDisplay($tester));
+        self::assertStringContainsString('Recomputed 1 hourly API usage rows.', $this->normalizeDisplay($tester));
         $newIds = $this->findRowIdsByHour();
         $changedHour = $hour->modify('-1 hour')->format(self::HOUR_FORMAT);
         $unchangedHour = $hour->modify('-2 hours')->format(self::HOUR_FORMAT);
@@ -194,10 +210,10 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
     public function testCountersOfTheRecordsAreMappedToTheRow(): void
     {
-        $hour = self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour');
+        $hour = $this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour');
         $at = static fn (int $minutes): DateTimeImmutable => $hour->modify(sprintf('+%d minutes', $minutes));
-        $oldName = self::createConnection('Token old');
-        $newName = self::createConnection('Token new');
+        $oldName = $this->createConnection('Token old');
+        $newName = $this->createConnection('Token new');
         $write = $this->createToolCall(datetime: $at(1), connection: $oldName, write: true, durationMs: 10, responseBytes: 100, ip: '10.0.0.1');
         $write->country = 'SK';
         $apiLogs = [
@@ -243,7 +259,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 $toolRow->getCredentialName(),
             ],
         );
-        self::assertSame([[null, 5], ['SK', 1]], self::toPairs($this->readBreakdown($toolRow)->countries));
+        self::assertSame([[null, 5], ['SK', 1]], $this->toPairs($this->readBreakdown($toolRow)->countries));
 
         $rejectedRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: null);
         self::assertSame([0, 1, 1], [$rejectedRow->getCalls(), $rejectedRow->getDenied(), $rejectedRow->getLimited()]);
@@ -254,11 +270,11 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
         $breakdown = $this->readBreakdown($this->findRow(rows: $rows, subjectId: self::OTHER_USER_ID, operation: self::TOOL_B));
         self::assertCount(ApiUsageBreakdown::COUNTRIES_MAX, $breakdown->countries);
-        self::assertSame(['AA', 2], self::toPairs($breakdown->countries)[0]);
-        self::assertSame([[null, 11], ['13335', 1]], self::toPairs($breakdown->asns));
+        self::assertSame(['AA', 2], $this->toPairs($breakdown->countries)[0]);
+        self::assertSame([[null, 11], ['13335', 1]], $this->toPairs($breakdown->asns));
         self::assertSame(
             [['claude-code', 3], ['unknown', 3], ['curl', 2], ['browser', 1], ['go-http-client', 1]],
-            self::toPairs($breakdown->userAgentFamilies),
+            $this->toPairs($breakdown->userAgentFamilies),
         );
     }
 
@@ -269,14 +285,14 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      */
     public function testLockOfAnotherProcess(array $options, int $expectedStatus): void
     {
-        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')));
+        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')));
         $this->otherLock = $this->createOtherLock();
         $this->otherLock->acquire();
 
-        $tester = $this->executeCommand(self::resolveOptions($options));
+        $tester = $this->executeCommand($this->resolveOptions($options));
 
         self::assertSame($expectedStatus, $tester->getStatusCode());
-        self::assertStringContainsString(ProcessApiUsageCommand::LOG_LOCKED, self::normalizeDisplay($tester));
+        self::assertStringContainsString(ProcessApiUsageCommand::LOG_LOCKED, $this->normalizeDisplay($tester));
         self::assertSame([], $this->findRows());
     }
 
@@ -294,7 +310,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
     public function testYesterdayDeletesTheExpiredRows(): void
     {
-        $today = self::createAnchor(self::ANCHOR_DAY);
+        $today = $this->createAnchor(self::ANCHOR_DAY);
         $this->persistRow($today->modify('-32 days'));
         $kept = $this->persistRow($today->modify('-31 days'));
 
@@ -304,13 +320,25 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
         $tester = $this->executeCommand(['--yesterday' => true]);
 
-        self::assertStringContainsString('deleted 1 expired rows', self::normalizeDisplay($tester));
+        self::assertStringContainsString('deleted 1 expired rows', $this->normalizeDisplay($tester));
+        self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
+    }
+
+    public function testYesterdayWithoutARetentionDeletesNothing(): void
+    {
+        $kept = $this->persistRow($this->createAnchor(self::ANCHOR_DAY)->modify('-32 days'));
+        $facade = self::getContainer()->get(ApiUsageProcessFacade::class . '.withoutRetention');
+        self::assertInstanceOf(ApiUsageProcessFacade::class, $facade);
+
+        $result = $facade->processYesterday();
+
+        self::assertEquals(new ApiUsageProcessResult(locked: false, hourlyRows: 0), $result);
         self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
     }
 
     public function testAnomalyDetectorGetsTheRecentHoursAfterTheRowsAreWritten(): void
     {
-        $hour = self::createAnchor(self::ANCHOR_HOUR);
+        $hour = $this->createAnchor(self::ANCHOR_HOUR);
         $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +1 minute')));
 
         $this->executeCommand([]);
@@ -341,7 +369,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
     public function testFailingAnomalyDetectorFailsTheCommandAndKeepsTheRows(): void
     {
-        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
+        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
         $this->anomalyDetector->isFailing = true;
 
         try {
@@ -357,7 +385,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
     public function testRecentHoursAreProcessedWithoutAnAnomalyDetector(): void
     {
-        $this->insertApiLogs($this->createToolCall(self::createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
+        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
         $facade = self::getContainer()->get(ApiUsageProcessFacade::class . '.withoutAnomalyDetector');
         self::assertInstanceOf(ApiUsageProcessFacade::class, $facade);
 
@@ -369,7 +397,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
     }
 
-    private static function createAnchor(string $anchor): DateTimeImmutable
+    private function createAnchor(string $anchor): DateTimeImmutable
     {
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         if (self::ANCHOR_DAY === $anchor) {
@@ -384,12 +412,12 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      *
      * @return array<string, string|bool>
      */
-    private static function resolveOptions(array $options): array
+    private function resolveOptions(array $options): array
     {
-        $today = self::createAnchor(self::ANCHOR_DAY);
+        $today = $this->createAnchor(self::ANCHOR_DAY);
         foreach (['--from', '--to'] as $option) {
             $value = $options[$option] ?? null;
-            if (is_string($value) && str_starts_with($value, '-')) {
+            if (is_string($value) && str_contains($value, ' day')) {
                 $options[$option] = $today->modify($value)->format(self::DAY_FORMAT);
             }
         }
@@ -397,7 +425,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         return $options;
     }
 
-    private static function normalizeDisplay(CommandTester $tester): string
+    private function normalizeDisplay(CommandTester $tester): string
     {
         return preg_replace(pattern: '~\s+~', replacement: ' ', subject: $tester->getDisplay()) ?? '';
     }
@@ -419,7 +447,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      */
     private function findRows(): array
     {
-        return $this->entityManager->getRepository(ApiUsageHourly::class)->findBy([], ['hour' => 'ASC', 'id' => 'ASC']);
+        return $this->entityManager->getRepository(ApiUsageHourly::class)->findBy([], ['hour' => Order::Ascending->value, 'id' => Order::Ascending->value]);
     }
 
     /**
@@ -461,7 +489,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      *
      * @return list<array{string|null, int}>
      */
-    private static function toPairs(array $valueCounts): array
+    private function toPairs(array $valueCounts): array
     {
         return array_map(static fn (ApiUsageValueCount $valueCount): array => [$valueCount->value, $valueCount->count], $valueCounts);
     }
@@ -494,7 +522,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         return $redis;
     }
 
-    private static function createConnection(string $name): McpConnection
+    private function createConnection(string $name): McpConnection
     {
         return new McpConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: self::CONNECTION_ID, clientId: null, clientName: $name);
     }
@@ -512,7 +540,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             datetime: $datetime,
             outcome: $outcome,
             userId: self::USER_ID,
-            connection: $connection ?? self::createConnection('Token'),
+            connection: $connection ?? $this->createConnection('Token'),
         );
         $apiLog->operation = self::TOOL_A;
         $apiLog->write = $write;

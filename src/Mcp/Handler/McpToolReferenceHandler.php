@@ -12,6 +12,7 @@ use AnzuSystems\CommonBundle\Mcp\Factory\McpPreviewHashFactory;
 use AnzuSystems\CommonBundle\Mcp\Log\McpToolCallLogger;
 use AnzuSystems\CommonBundle\Mcp\McpToolDefinitions;
 use AnzuSystems\CommonBundle\Mcp\Model\McpPreviewHashAwareInterface;
+use AnzuSystems\CommonBundle\Mcp\Model\McpToolError;
 use AnzuSystems\CommonBundle\Mcp\Model\McpToolSignature;
 use AnzuSystems\CommonBundle\Mcp\Model\McpWritePreviewInterface;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
@@ -142,9 +143,10 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
 
             return $result;
         } catch (Throwable $exception) {
-            $error = $this->resolveErrorMessage($toolName, $exception);
-            if (is_string($error)) {
-                $errorCode = $this->toolErrorResolver->resolveErrorCode($exception);
+            $toolError = $this->resolveError($toolName, $exception);
+            if ($toolError instanceof McpToolError) {
+                $error = $toolError->message;
+                $errorCode = $toolError->errorCode;
                 $result = self::createErrorResult($error);
 
                 return $result;
@@ -408,18 +410,14 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
         throw McpToolArgumentsInputException::createInvalidArguments($this->toolErrorResolver->resolveViolationsMessage($violations));
     }
 
-    private function resolveErrorMessage(string $toolName, Throwable $exception): ?string
+    private function resolveError(string $toolName, Throwable $exception): ?McpToolError
     {
-        $message = $this->toolErrorResolver->resolveRejectionMessage($exception);
-        if (is_string($message)) {
-            return $message;
-        }
-        $message = $this->toolErrorResolver->resolveBackendMessage($exception);
-        if (is_string($message)) {
+        $toolError = $this->toolErrorResolver->resolveError($exception);
+        if ($toolError?->errorCode->is(McpToolErrorCode::BackendError) ?? false) {
             $this->toolCallLogger->logBackendFailure($toolName, $exception);
         }
 
-        return $message;
+        return $toolError;
     }
 
     private function resolveResultError(CallToolResult $result): string

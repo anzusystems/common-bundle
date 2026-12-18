@@ -24,14 +24,15 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 | `errors`, `denied`, `limited` | tool calls by `outcome` (`error`, `denied`, `limited`) and `accessDenied` / `rateLimited` records |
 | `authFailures` | `authFailure` records except `missingToken` |
 | `unknownTokenFailures` | `authFailure` records with `malformedToken`, `unknownToken` or `legacyTokenRejected` |
-| `distinctIps` | distinct IP addresses of the hour |
+| `distinctIps` | distinct IP addresses of the hour, without `connection` records |
 | `durationMsSum`, `durationMsMax`, `responseBytesSum` | of the tool calls |
 | `breakdown` | JSON of `ApiUsageBreakdown` |
 | `lastSeenAt` | the newest record of the hour |
 
 `breakdown` is `{countries: [{value, count}], asns: [{value, count}], userAgentFamilies: [{value, count}]}` with at most
 10, 10 and 5 values, sorted by `count`. `value: null` is a request without the `CF-IPCountry` or `X-Client-Asn` header;
-an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys.
+an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys. `connection` records count into none of the values: a
+connection may be created in a console command or in a browser, not by the client that uses it.
 
 A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row
 (`AbstractApiUsageHourly::hasCounts()`). An hour changed when its number of rows, the newest `lastSeenAt` or the sum of
@@ -69,7 +70,8 @@ the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCount
    would delete hours that `--from` can still recompute. Without it nothing is deleted.
 3. Map the `Entity` namespace of the bundle in Doctrine, as for the other mapped superclasses of the bundle, and
    generate the migration with `doctrine:migrations:diff`. The `breakdown` column is plain `json`, the host registers
-   nothing for it.
+   nothing for it. `credentialName` has the collation `utf8mb4_bin`, so `Cursor` and `cursor` are two clients in every
+   statistic; check that the migration has it.
 4. The reading queries use `JSON_TABLE`, so the database is MySQL 8.
 
 ## Recompute
@@ -85,9 +87,12 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
   to the anomaly detector.
 * `--yesterday`: the whole previous UTC day, hour by hour. After it the command deletes, in batches, the rows older than
   the start of the UTC day `today − usage_hourly_retention_days`; without that option it deletes nothing.
-* `--from` and `--to`: whole UTC days, both included, at most `ApiLog::RETENTION_DAYS` back. Use it to fill the summary
-  after `api_log.enabled` was turned on. It does not delete and does not call the detector.
-* `--yesterday` together with `--from` or `--to`, `--to` before `--from`, or a day older than 31 days is `INVALID`.
+* `--from` and `--to`: whole UTC days, both included, from the first day that the API log still holds whole
+  (`ApiLog::RETENTION_DAYS - 1`, 30 days back) to today. The day before it is already partly deleted, and its recompute
+  would drop the hours without records from the summary. Use it to fill the summary after `api_log.enabled` was turned
+  on. It does not delete and does not call the detector.
+* `--yesterday` together with `--from` or `--to`, `--to` before `--from` or after today, or `--from` older than 30 days
+  is `INVALID`.
 
 Every run takes the lock `api_usage_process` of `ApiUsageProcessLock` without waiting and renews it before each hour
 and after each batch of the cleanup. When another run holds it, the command logs a warning; without options it ends
@@ -117,9 +122,10 @@ the `from` and `until` hours, and optionally `userId` or one connection (`creden
 * `findTotals()`: `ApiUsageTotals` of the filter.
 * `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
   sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
-  of each local day part) they are local days. `ApiUsageKeySeries::getKey()` is the key of a series: the key of the
-  connection, `ApiLogCredential::createKey()`, by connection, and the key of the client,
-  `ApiLogCredential::createClientKey()` (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
+  of each local day part, in time order) they are local days and `at` is the local midnight, also on a day when the
+  offset changes. `ApiUsageKeySeries::getKey()` is the key of a series: the key of the connection,
+  `ApiLogCredential::createKey()`, by connection, and the key of the client, `ApiLogCredential::createClientKey()`
+  (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
 * `findUserRows()`: the users with the most calls, with the calls of the previous period.
 * `findToolRows()`, `findClientRows()`: the tools and clients with the most calls.
 * `findConnectionRows()`: the connections of one user, with their countries.
@@ -127,7 +133,8 @@ the `from` and `until` hours, and optionally `userId` or one connection (`creden
   tools the caller names; keyed by `ApiLogCredential::getKey()`.
 * `findFirstHours()`: the first hour of each connection of a batch, keyed the same way.
 
-The caller sets the limits. The read models carry `#[Serialize]`, so an API returns them as they are.
+The caller sets the limits. `ApiUsageTotals`, the `*Row` classes and `ApiUsagePoint` carry `#[Serialize]`, so an API
+returns them as they are. The results of `findSeries()` and `findConnectionHistories()` do not, an API maps them itself.
 
 ## User-Agent family
 
@@ -136,7 +143,7 @@ The caller sets the limits. The read models carry `#[Serialize]`, so an API retu
 * empty or `null` → `unknown`;
 * `compatible; Name/` → `name`;
 * starts with `Mozilla/` → `browser`;
-* otherwise the first token before `/` or a space.
+* otherwise the first token before `/` or a space, `unknown` without one.
 
 `UserAgentFamilyResolver::resolveFamilyCounts(list<ApiLogValueCount> $userAgents): list<ApiLogValueCount>` adds up the
 counts of the User-Agents of one family; the most frequent family comes first, families with the same count by name.

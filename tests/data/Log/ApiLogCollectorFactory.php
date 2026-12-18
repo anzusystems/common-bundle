@@ -41,7 +41,7 @@ final class ApiLogCollectorFactory
     {
         return array_map(
             static fn (Envelope $envelope): array => self::getMessage($envelope)->record,
-            array_values([...$transport->getSent()]),
+            $transport->getSent() |> array_values(...),
         );
     }
 

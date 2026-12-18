@@ -47,7 +47,7 @@ final class RawObjectHandlerTest extends AnzuKernelTestCase
      *
      * @param array<string, mixed>|null $params
      */
-    public function testSerializesTheArrayUntouched(?array $params): void
+    public function testSerializesTheArrayAsAnObject(?array $params, string $expectedJson): void
     {
         $apiLog = new ApiLog(
             id: '0123456789abcdef01234567',
@@ -59,15 +59,17 @@ final class RawObjectHandlerTest extends AnzuKernelTestCase
         );
         $apiLog->params = $params;
 
-        self::assertSame($params, self::getContainer()->get(Serializer::class)->toArray($apiLog)['params']);
+        $json = self::getContainer()->get(Serializer::class)->serialize($apiLog);
+        self::assertSame($expectedJson, json_encode(json_decode($json, flags: JSON_THROW_ON_ERROR)->params, JSON_THROW_ON_ERROR));
     }
 
     public static function serializeProvider(): array
     {
         return [
-            'map with a nested list' => [['query' => 'text', 'ids' => [3, 1], 'filter' => ['siteId' => 2]]],
-            'empty' => [[]],
-            'null' => [null],
+            'map with a nested list' => [['query' => 'text', 'ids' => [3, 1], 'filter' => ['siteId' => 2]], '{"query":"text","ids":[3,1],"filter":{"siteId":2}}'],
+            'map with a nested empty list' => [['ids' => []], '{"ids":[]}'],
+            'empty' => [[], '{}'],
+            'null' => [null, 'null'],
         ];
     }
 }

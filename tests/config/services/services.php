@@ -103,6 +103,12 @@ return static function (ContainerConfigurator $configurator): void {
         ->public()
     ;
 
+    $services->set(ApiUsageProcessFacade::class . '.withoutRetention')
+        ->parent(ApiUsageProcessFacade::class)
+        ->arg('$usageHourlyRetentionDays', null)
+        ->public()
+    ;
+
     $configurator->services()
         ->set(TestAnzuTapEditor::class)
         ->autowire()

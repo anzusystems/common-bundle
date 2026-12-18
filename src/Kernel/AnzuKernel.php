@@ -19,7 +19,7 @@ class AnzuKernel extends Kernel
     use MicroKernelTrait;
 
     /**
-     * If this header is sent, application context uses this identity rather than generating a new one.
+     * If this header is sent with a valid UUID, application context uses this identity rather than generating a new one.
      */
     public const string CONTEXT_IDENTITY_HEADER = 'X-Context-ID';
 
@@ -82,7 +82,8 @@ class AnzuKernel extends Kernel
         bool $catch = true
     ): Response {
         $this->loadBalancerIp = (string) $request->headers->get(self::LOAD_BALANCER_IP_HEADER);
-        $this->contextId = (string) $request->headers->get(self::CONTEXT_IDENTITY_HEADER);
+        $contextId = (string) $request->headers->get(self::CONTEXT_IDENTITY_HEADER);
+        $this->contextId = uuid_is_valid($contextId) ? $contextId : '';
 
         return parent::handle(request: $request, type: $type, catch: $catch);
     }

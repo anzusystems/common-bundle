@@ -34,7 +34,8 @@ final class McpToolErrorResolverTest extends TestCase
                 message: InvalidCursorException::MESSAGE,
             )->getMessage(),
             new McpToolErrorResolver()
-                ->resolveRejectionMessage(new InvalidCursorException()),
+                ->resolveError(new InvalidCursorException())
+                ?->message,
         );
     }
 
@@ -46,7 +47,16 @@ final class McpToolErrorResolverTest extends TestCase
         self::assertSame(
             $expectedErrorCode,
             new McpToolErrorResolver([RuntimeException::class => self::BACKEND_ERROR_MESSAGE])
-                ->resolveErrorCode($exception),
+                ->resolveError($exception)
+                ?->errorCode,
+        );
+    }
+
+    public function testUnexpectedExceptionHasNoError(): void
+    {
+        self::assertNull(
+            new McpToolErrorResolver([RuntimeException::class => self::BACKEND_ERROR_MESSAGE])
+                ->resolveError(new LogicException()),
         );
     }
 
@@ -73,7 +83,6 @@ final class McpToolErrorResolverTest extends TestCase
             'validation exception' => [new ValidationException(), McpToolErrorCode::InvalidInput],
             'invalid cursor' => [new InvalidCursorException(), McpToolErrorCode::InvalidInput],
             'configured backend exception' => [new RuntimeException(), McpToolErrorCode::BackendError],
-            'unknown exception' => [new LogicException(), McpToolErrorCode::InternalError],
         ];
     }
 }

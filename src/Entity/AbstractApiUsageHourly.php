@@ -59,7 +59,8 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     #[ORM\Column(length: self::OPERATION_MAX_LENGTH, nullable: true)]
     protected ?string $operation = null;
 
-    #[ORM\Column(length: self::CREDENTIAL_NAME_MAX_LENGTH, nullable: true)]
+    // Names that differ only in letter case or accents are different clients, as in PHP and in the API log.
+    #[ORM\Column(length: self::CREDENTIAL_NAME_MAX_LENGTH, nullable: true, options: ['collation' => 'utf8mb4_bin'])]
     protected ?string $credentialName = null;
 
     #[ORM\Column(length: self::CREDENTIAL_CLIENT_ID_MAX_LENGTH, nullable: true)]

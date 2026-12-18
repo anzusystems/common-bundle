@@ -19,6 +19,7 @@ use Doctrine\ORM\EntityManagerInterface;
 final class ApiUsageHourDigestTest extends AnzuKernelTestCase
 {
     private const string HOUR = '2026-11-10 05:00:00';
+    private const string TIMEZONE_UTC = 'UTC';
     private const int ALL_COUNTERS = 511;
 
     public function testDigestOfTheRowsEqualsTheDigestOfTheDatabase(): void
@@ -30,7 +31,7 @@ final class ApiUsageHourDigestTest extends AnzuKernelTestCase
             ->execute();
         $repository = $entityManager->getRepository(ApiUsageHourly::class);
         self::assertInstanceOf(ApiUsageHourlyRepository::class, $repository);
-        $hour = new DateTimeImmutable(self::HOUR, new DateTimeZone('UTC'));
+        $hour = new DateTimeImmutable(self::HOUR, new DateTimeZone(self::TIMEZONE_UTC));
         $row = new ApiUsageHourly()
             ->setHour($hour)
             ->setChannel(ApiLogChannel::Mcp)
@@ -53,5 +54,38 @@ final class ApiUsageHourDigestTest extends AnzuKernelTestCase
         self::assertInstanceOf(ApiUsageHourDigest::class, $databaseDigest);
         self::assertSame(self::ALL_COUNTERS, $databaseDigest->counters);
         self::assertTrue(ApiUsageHourDigest::createFromRows(hour: $hour, rows: $rows)->equals($databaseDigest));
+    }
+
+    /**
+     * @dataProvider differentDigestProvider
+     */
+    public function testDigestThatDiffersInOneValueIsNotEqual(ApiUsageHourDigest $different): void
+    {
+        self::assertTrue(self::createDigest()->equals(self::createDigest()));
+        self::assertFalse(self::createDigest()->equals($different));
+    }
+
+    /**
+     * @return array<string, array{ApiUsageHourDigest}>
+     */
+    public static function differentDigestProvider(): array
+    {
+        return [
+            'rows' => [self::createDigest(rows: 2)],
+            'counters' => [self::createDigest(counters: 6)],
+            'last seen at' => [self::createDigest(lastSeenAt: '2026-11-10 05:11:00')],
+        ];
+    }
+
+    private static function createDigest(int $rows = 1, int $counters = 5, string $lastSeenAt = '2026-11-10 05:10:00'): ApiUsageHourDigest
+    {
+        $timezone = new DateTimeZone(self::TIMEZONE_UTC);
+
+        return new ApiUsageHourDigest(
+            hour: new DateTimeImmutable(self::HOUR, $timezone),
+            rows: $rows,
+            counters: $counters,
+            lastSeenAt: new DateTimeImmutable($lastSeenAt, $timezone),
+        );
     }
 }

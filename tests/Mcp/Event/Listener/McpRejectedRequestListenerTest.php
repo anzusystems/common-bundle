@@ -14,6 +14,7 @@ use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogCollectorFactory;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpConnectionProvider;
+use AnzuSystems\Contracts\AnzuApp;
 use AnzuSystems\Contracts\Entity\AnzuUser;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -109,6 +110,28 @@ final class McpRejectedRequestListenerTest extends TestCase
         );
     }
 
+    public function testRateLimiterLimitsTheRecordsWithoutAUserPerNetwork(): void
+    {
+        $rateLimiter = new RateLimiterFactory(
+            ['id' => 'mcp_rejected_request_log', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 hour'],
+            new InMemoryStorage(),
+        );
+
+        $recordCounts = [];
+        foreach (['2001:db8:1:1::1', '2001:db8:1:1::2', '2001:db8:1:2::1'] as $clientIp) {
+            $this->dispatch(
+                userId: AnzuApp::getUserIdAnonymous(),
+                statusCode: Response::HTTP_FORBIDDEN,
+                rateLimiter: $rateLimiter,
+                clientIp: $clientIp,
+            );
+            $recordCounts[] = count(ApiLogCollectorFactory::getSentRecords($this->transport));
+        }
+
+        self::assertSame([1, 1, 2], $recordCounts);
+        self::assertSame([null, null], array_column(ApiLogCollectorFactory::getSentRecords($this->transport), ApiLog::FIELD_USER_ID));
+    }
+
     private static function createMcpRoute(): string
     {
         return sprintf(McpRejectedRequestListener::ROUTE_NAME_FORMAT, self::SERVER_NAME);
@@ -120,6 +143,7 @@ final class McpRejectedRequestListenerTest extends TestCase
         ?string $route = null,
         int $requestType = HttpKernelInterface::MAIN_REQUEST,
         ?RateLimiterFactoryInterface $rateLimiter = null,
+        ?string $clientIp = null,
     ): void {
         $currentUserProvider = $this->createStub(CurrentAnzuUserProvider::class);
         $currentUserProvider->method('getCurrentUser')
@@ -136,7 +160,10 @@ final class McpRejectedRequestListenerTest extends TestCase
                 clientName: 'Example Token',
             )),
         );
-        $request = new Request(attributes: ['_route' => $route ?? self::createMcpRoute()]);
+        $request = new Request(
+            attributes: ['_route' => $route ?? self::createMcpRoute()],
+            server: is_string($clientIp) ? ['REMOTE_ADDR' => $clientIp] : [],
+        );
 
         $listener(new ResponseEvent(
             kernel: $this->createStub(HttpKernelInterface::class),
