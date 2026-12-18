@@ -40,12 +40,12 @@ final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
         $indexes = $this->listIndexes();
         self::assertSame(
             [
-                ['_id' => 1],
+                [ApiLog::FIELD_ID => 1],
                 [ApiLog::FIELD_DATETIME => 1],
-                [ApiLog::FIELD_USER_ID => 1, '_id' => -1],
-                [ApiLog::FIELD_CREDENTIAL_TYPE => 1, ApiLog::FIELD_CREDENTIAL_ID => 1, '_id' => -1],
+                [ApiLog::FIELD_USER_ID => 1, ApiLog::FIELD_ID => -1],
+                [ApiLog::FIELD_CREDENTIAL_TYPE => 1, ApiLog::FIELD_CREDENTIAL_ID => 1, ApiLog::FIELD_ID => -1],
                 [ApiLog::FIELD_CONTEXT_ID => 1],
-                [ApiLog::FIELD_IP => 1, '_id' => -1],
+                [ApiLog::FIELD_IP => 1, ApiLog::FIELD_ID => -1],
                 [ApiLog::FIELD_DATETIME => -1],
             ],
             array_map(static fn (IndexInfo $index): array => $index->getKey(), $indexes),

@@ -64,12 +64,19 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
             limit: ApiLogHourlyGroup::FAILURE_REASONS_MAX,
             maxTimeMs: $maxTimeMs,
         );
-        $originQueries = [...$windowQueries, ApiLog::FIELD_EVENT => Query::ne(ApiLogEvent::Connection->value)];
+        // Anyone can send a rejected token, so it does not tell where the connection is used; only its IPs stay as evidence.
+        $originQueries = [
+            ...$windowQueries,
+            ApiLog::FIELD_EVENT => Query::nin([ApiLogEvent::Connection->value, ApiLogEvent::AuthFailure->value]),
+        ];
         $countries = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_COUNTRY, limit: ApiLogHourlyGroup::COUNTRIES_MAX, maxTimeMs: $maxTimeMs);
         $asns = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_ASN, limit: ApiLogHourlyGroup::ASNS_MAX, maxTimeMs: $maxTimeMs);
         $userAgents = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_USER_AGENT, limit: ApiLogHourlyGroup::USER_AGENTS_MAX, maxTimeMs: $maxTimeMs);
         $ips = $this->findHourlyValueCounts(
-            query: Query::query(...$originQueries, ...[ApiLog::FIELD_IP => Query::ne(null)]),
+            query: Query::query(...$windowQueries, ...[
+                ApiLog::FIELD_EVENT => Query::ne(ApiLogEvent::Connection->value),
+                ApiLog::FIELD_IP => Query::ne(null),
+            ]),
             field: ApiLog::FIELD_IP,
             limit: ApiLogHourlyGroup::IPS_MAX,
             maxTimeMs: $maxTimeMs,

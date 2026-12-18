@@ -42,6 +42,9 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
     private const string ANCHOR_HOUR = 'hour';
     private const string ANCHOR_DAY = 'day';
+    private const string OPTION_FROM = '--from';
+    private const string OPTION_TO = '--to';
+    private const string OPTION_YESTERDAY = '--yesterday';
     private const string DAY_FORMAT = 'Y-m-d';
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
     private const string TOOL_A = 'tool_a';
@@ -119,28 +122,28 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 'Recomputed 3 hourly API usage rows.',
             ],
             'yesterday' => [
-                ['--yesterday' => true],
+                [self::OPTION_YESTERDAY => true],
                 self::ANCHOR_DAY,
                 ['-1 day +30 minutes', '-1 day +23 hours +30 minutes', '+0 minutes'],
                 ['-1 day +30 minutes', '-1 day +23 hours +30 minutes'],
                 'Recomputed 2 hourly API usage rows, deleted 0 expired rows.',
             ],
             'range of days' => [
-                ['--from' => '-3 days', '--to' => '-2 days'],
+                [self::OPTION_FROM => '-3 days', self::OPTION_TO => '-2 days'],
                 self::ANCHOR_DAY,
                 ['-3 days +1 hour', '-2 days +22 hours', '-1 day +1 hour'],
                 ['-3 days +1 hour', '-2 days +22 hours'],
                 'Recomputed 2 hourly API usage rows.',
             ],
             'oldest day whole in the API log' => [
-                ['--from' => '-30 days', '--to' => '-30 days'],
+                [self::OPTION_FROM => '-30 days', self::OPTION_TO => '-30 days'],
                 self::ANCHOR_DAY,
                 ['-30 days +1 hour'],
                 ['-30 days +1 hour'],
                 'Recomputed 1 hourly API usage rows.',
             ],
             'today' => [
-                ['--from' => '+0 days', '--to' => '+0 days'],
+                [self::OPTION_FROM => '+0 days', self::OPTION_TO => '+0 days'],
                 self::ANCHOR_DAY,
                 ['+0 minutes'],
                 ['+0 minutes'],
@@ -171,13 +174,13 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public static function invalidOptionsDataProvider(): array
     {
         return [
-            'yesterday with a range' => [['--yesterday' => true, '--from' => '-1 day'], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
-            'only from' => [['--from' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'only to' => [['--to' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'to before from' => [['--from' => '-1 day', '--to' => '-2 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'from already partly deleted from the API log' => [['--from' => '-31 days', '--to' => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'to after today' => [['--from' => '-1 day', '--to' => '+1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'invalid day' => [['--from' => '2026-13-01', '--to' => '2026-13-01'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'yesterday with a range' => [[self::OPTION_YESTERDAY => true, self::OPTION_FROM => '-1 day'], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
+            'only from' => [[self::OPTION_FROM => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'only to' => [[self::OPTION_TO => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'to before from' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '-2 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'from already partly deleted from the API log' => [[self::OPTION_FROM => '-31 days', self::OPTION_TO => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'to after today' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '+1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'invalid day' => [[self::OPTION_FROM => '2026-13-01', self::OPTION_TO => '2026-13-01'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
         ];
     }
 
@@ -303,8 +306,8 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     {
         return [
             'recent hours' => [[], Command::SUCCESS],
-            'yesterday' => [['--yesterday' => true], Command::FAILURE],
-            'range of days' => [['--from' => '-1 day', '--to' => '-1 day'], Command::FAILURE],
+            'yesterday' => [[self::OPTION_YESTERDAY => true], Command::FAILURE],
+            'range of days' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '-1 day'], Command::FAILURE],
         ];
     }
 
@@ -314,11 +317,11 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         $this->persistRow($today->modify('-32 days'));
         $kept = $this->persistRow($today->modify('-31 days'));
 
-        $this->executeCommand(['--from' => $today->modify('-2 days')->format(self::DAY_FORMAT), '--to' => $today->modify('-2 days')->format(self::DAY_FORMAT)]);
+        $this->executeCommand([self::OPTION_FROM => $today->modify('-2 days')->format(self::DAY_FORMAT), self::OPTION_TO => $today->modify('-2 days')->format(self::DAY_FORMAT)]);
         $this->executeCommand([]);
         self::assertCount(2, $this->findRows());
 
-        $tester = $this->executeCommand(['--yesterday' => true]);
+        $tester = $this->executeCommand([self::OPTION_YESTERDAY => true]);
 
         self::assertStringContainsString('deleted 1 expired rows', $this->normalizeDisplay($tester));
         self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
@@ -342,9 +345,9 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +1 minute')));
 
         $this->executeCommand([]);
-        $this->executeCommand(['--yesterday' => true]);
+        $this->executeCommand([self::OPTION_YESTERDAY => true]);
         $day = $hour->modify('-1 day')->format(self::DAY_FORMAT);
-        $this->executeCommand(['--from' => $day, '--to' => $day]);
+        $this->executeCommand([self::OPTION_FROM => $day, self::OPTION_TO => $day]);
 
         $detectedHours = $this->anomalyDetector->detectedHours;
         self::assertCount(1, $detectedHours);
@@ -383,6 +386,29 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
     }
 
+    public function testFailedWriteOfAnHourKeepsTheRowsOfAllHours(): void
+    {
+        $hour = $this->createAnchor(self::ANCHOR_HOUR);
+        $this->insertApiLogs($this->createToolCall($hour->modify('-2 hours +1 minute')));
+        $this->executeCommand([]);
+        $ids = $this->findRowIdsByHour();
+        $tooLongOperation = $this->createToolCall($hour->modify('-1 hour +1 minute'));
+        $tooLongOperation->operation = str_repeat('x', AbstractApiUsageHourly::OPERATION_MAX_LENGTH + 1);
+        $this->insertApiLogs($this->createToolCall($hour->modify('-2 hours +2 minutes')), $tooLongOperation);
+
+        try {
+            $this->executeCommand([]);
+            self::fail('The command must fail.');
+        } catch (RuntimeException $exception) {
+            self::assertSame(ApiUsageProcessFacade::ERROR_REPLACE_FAILED, $exception->getMessage());
+        }
+
+        $this->entityManager->clear();
+        self::assertCount(1, $ids);
+        self::assertSame($ids, $this->findRowIdsByHour());
+        self::assertSame(1, $this->findRows()[0]->getCalls());
+    }
+
     public function testRecentHoursAreProcessedWithoutAnAnomalyDetector(): void
     {
         $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
@@ -415,7 +441,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     private function resolveOptions(array $options): array
     {
         $today = $this->createAnchor(self::ANCHOR_DAY);
-        foreach (['--from', '--to'] as $option) {
+        foreach ([self::OPTION_FROM, self::OPTION_TO] as $option) {
             $value = $options[$option] ?? null;
             if (is_string($value) && str_contains($value, ' day')) {
                 $options[$option] = $today->modify($value)->format(self::DAY_FORMAT);

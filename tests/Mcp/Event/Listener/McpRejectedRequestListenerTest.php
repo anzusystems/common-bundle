@@ -85,10 +85,7 @@ final class McpRejectedRequestListenerTest extends TestCase
 
     public function testRateLimiterLimitsTheRecordsPerEventAndUser(): void
     {
-        $rateLimiter = new RateLimiterFactory(
-            ['id' => 'mcp_rejected_request_log', 'policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour'],
-            new InMemoryStorage(),
-        );
+        $rateLimiter = $this->createRateLimiter(limit: 2);
 
         foreach ([self::USER_ID, self::USER_ID, self::USER_ID] as $userId) {
             $this->dispatch(userId: $userId, statusCode: Response::HTTP_FORBIDDEN, rateLimiter: $rateLimiter);
@@ -112,29 +109,34 @@ final class McpRejectedRequestListenerTest extends TestCase
 
     public function testRateLimiterLimitsTheRecordsWithoutAUserPerNetwork(): void
     {
-        $rateLimiter = new RateLimiterFactory(
-            ['id' => 'mcp_rejected_request_log', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '1 hour'],
-            new InMemoryStorage(),
-        );
+        $rateLimiter = $this->createRateLimiter(limit: 1);
 
         $recordCounts = [];
-        foreach (['2001:db8:1:1::1', '2001:db8:1:1::2', '2001:db8:1:2::1'] as $clientIp) {
+        foreach (['2001:db8:1:1::1', '2001:db8:1:1::2', '2001:db8:1:2::1', '192.0.2.1', '192.0.2.2'] as $clientIp) {
             $this->dispatch(
                 userId: AnzuApp::getUserIdAnonymous(),
                 statusCode: Response::HTTP_FORBIDDEN,
                 rateLimiter: $rateLimiter,
                 clientIp: $clientIp,
             );
-            $recordCounts[] = count(ApiLogCollectorFactory::getSentRecords($this->transport));
+            $recordCounts[] = ApiLogCollectorFactory::getSentRecords($this->transport) |> count(...);
         }
 
-        self::assertSame([1, 1, 2], $recordCounts);
-        self::assertSame([null, null], array_column(ApiLogCollectorFactory::getSentRecords($this->transport), ApiLog::FIELD_USER_ID));
+        self::assertSame([1, 1, 2, 3, 4], $recordCounts);
+        self::assertSame([null, null, null, null], array_column(ApiLogCollectorFactory::getSentRecords($this->transport), ApiLog::FIELD_USER_ID));
     }
 
     private static function createMcpRoute(): string
     {
         return sprintf(McpRejectedRequestListener::ROUTE_NAME_FORMAT, self::SERVER_NAME);
+    }
+
+    private function createRateLimiter(int $limit): RateLimiterFactory
+    {
+        return new RateLimiterFactory(
+            ['id' => 'mcp_rejected_request_log', 'policy' => 'fixed_window', 'limit' => $limit, 'interval' => '1 hour'],
+            new InMemoryStorage(),
+        );
     }
 
     private function dispatch(

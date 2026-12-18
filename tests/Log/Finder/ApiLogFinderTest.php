@@ -45,6 +45,11 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     private const string MISSING_TOKEN = 'missingToken';
     private const string USER_AGENT_CURL = 'curl/8';
     private const string USER_AGENT_PYTHON = 'python/3';
+    private const string COUNTRY_SK = 'SK';
+    private const string COUNTRY_CZ = 'CZ';
+    private const int ASN = 13_335;
+    private const string CONTEXT_A = 'context-a';
+    private const string CONTEXT_D = 'context-d';
     private const string TIMEZONE_UTC = 'UTC';
     private const string QUERY_DATETIME_FORMAT = 'Y-m-d\TH:i:s.u\Z';
     private const array QUERY_DATETIME_FIELDS = ['from', 'to'];
@@ -96,7 +101,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             'ip' => [['ip' => self::IP_ONE], ['c', 'a']],
             'outcomes' => [['outcomes' => 'ok,error'], ['e', 'b', 'a']],
             'events' => [['events' => ApiLogEvent::ToolCall->value], ['b', 'a']],
-            'context ids' => [['contextIds' => 'context-a,context-d'], ['d', 'a']],
+            'context ids' => [['contextIds' => self::CONTEXT_A . ',' . self::CONTEXT_D], ['d', 'a']],
             'from' => [['from' => '-35 minutes'], ['e', 'd', 'c']],
             'to' => [['to' => '-35 minutes'], ['b', 'a']],
             'from and to' => [['from' => '-45 minutes', 'to' => '-25 minutes'], ['c', 'b']],
@@ -170,9 +175,46 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             self::USER_TWO,
         );
 
-        self::assertSame($this->resolveIds(['e', 'b']), $this->collectIds($all->getData()));
-        self::assertSame($this->resolveIds(['e', 'b']), $this->collectIds($withUserInQuery->getData()));
+        self::assertSame($this->resolveIds(['b']), $this->collectIds($all->getData()));
+        self::assertSame($this->resolveIds(['b']), $this->collectIds($withUserInQuery->getData()));
         self::assertSame($this->resolveIds(['b']), $this->collectIds($byOperation->getData()));
+    }
+
+    /**
+     * @dataProvider userEventsProvider
+     *
+     * @param array<string, string> $query
+     * @param list<string> $expectedEvents
+     */
+    public function testCallsOfAUserHoldOnlyTheEventsOfThatUser(array $query, array $expectedEvents): void
+    {
+        $now = new DateTimeImmutable();
+        $this->insertApiLogs(...array_map(
+            fn (ApiLogEvent $event): ApiLog => $this->createApiLog(datetime: $now->modify('-10 minutes'), event: $event, userId: self::USER_ONE),
+            ApiLogEvent::cases(),
+        ));
+
+        $list = $this->finder->findCallsByUser($this->createFilter(query: $query, filterClass: ApiLogMyCallFilter::class), self::USER_ONE);
+
+        self::assertEqualsCanonicalizing(
+            $expectedEvents,
+            array_map(static fn (ApiLog $apiLog): string => $apiLog->event->value, $list->getData()),
+        );
+        self::assertFalse($list->isHasNextPage());
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, list<string>}>
+     */
+    public static function userEventsProvider(): array
+    {
+        return [
+            'no events' => [[], ['toolCall', 'confirmation', 'rateLimited', 'accessDenied']],
+            'only events of others' => [['events' => 'connection,authFailure'], []],
+            'only a connection' => [['events' => ApiLogEvent::Connection->value], []],
+            'a connection and a tool call' => [['events' => 'connection,toolCall'], [ApiLogEvent::ToolCall->value]],
+            'an access denied' => [['events' => ApiLogEvent::AccessDenied->value], [ApiLogEvent::AccessDenied->value]],
+        ];
     }
 
     public function testAuthFailuresAreGroupedByIp(): void
@@ -241,11 +283,11 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
 
     public function testHourlyGroupsCountTheRecordsOfEachKeyAndHour(): void
     {
-        $hour = new DateTimeImmutable(new DateTimeImmutable('-2 hours', new DateTimeZone(self::TIMEZONE_UTC))->format(self::HOUR_FORMAT), new DateTimeZone(self::TIMEZONE_UTC));
+        $hour = $this->createRecentHour();
         $connection = $this->createConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: 10, name: self::TOKEN_A);
         $at = static fn (int $minutes): DateTimeImmutable => $hour->modify(sprintf('+%d minutes', $minutes));
         $successfulWrite = $this->createCall(datetime: $at(1), ip: self::IP_ONE, userId: self::USER_HOURLY, connection: $connection, write: true, durationMs: 10, responseBytes: 100);
-        $successfulWrite->country = 'SK';
+        $successfulWrite->country = self::COUNTRY_SK;
         $read = $this->createCall(datetime: $at(2), ip: self::IP_TWO, userId: self::USER_HOURLY, connection: $connection, write: false, durationMs: 30, responseBytes: 50);
         $failedWrite = $this->createCall(datetime: $at(3), ip: null, userId: self::USER_HOURLY, connection: $connection, write: true, durationMs: 5, outcome: ApiLogOutcome::Error);
         $denied = $this->createCall(datetime: $at(4), ip: null, userId: self::USER_HOURLY, connection: $connection, outcome: ApiLogOutcome::Denied);
@@ -256,8 +298,8 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $confirmation->durationMs = 99;
         $connectionCreated = $this->createApiLog(datetime: $at(0), event: ApiLogEvent::Connection, userId: self::USER_HOURLY, connection: $connection);
         $connectionCreated->operation = ApiLogConnectionOperation::Created->value;
-        $connectionCreated->country = 'CZ';
-        $connectionCreated->asn = 13_335;
+        $connectionCreated->country = self::COUNTRY_CZ;
+        $connectionCreated->asn = self::ASN;
         $connectionCreated->userAgent = self::USER_AGENT_CURL;
         $connectionCreated->ip = self::IP_THREE;
         $authFailures = [
@@ -266,7 +308,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             $this->createAuthFailure(datetime: $at(9), ip: self::IP_THREE, reason: self::MISSING_TOKEN, userAgent: self::USER_AGENT_CURL),
         ];
         foreach ($authFailures as $authFailure) {
-            $authFailure->country = 'CZ';
+            $authFailure->country = self::COUNTRY_CZ;
         }
         $ips = [];
         foreach (range(0, 11) as $index) {
@@ -280,7 +322,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             userId: self::USER_BOUNDARY,
         );
         $nextHour = $this->createCall(datetime: $hour->modify('+1 hour'), ip: null, userId: self::USER_BOUNDARY);
-        $this->insertApiLogs($connectionCreated, $successfulWrite, $read, $failedWrite, $denied, $limited, $confirmation, ...$authFailures, ...$ips, ...[$lastMillisecond, $nextHour]);
+        $this->insertApiLogs($connectionCreated, $successfulWrite, $read, $failedWrite, $denied, $limited, $confirmation, $lastMillisecond, $nextHour, ...$authFailures, ...$ips);
 
         $groups = $this->finder->findHourlyGroups(from: $hour, until: $hour->modify('+2 hours'));
 
@@ -295,9 +337,12 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame(45, $toolGroup->durationMsSum);
         self::assertSame(30, $toolGroup->durationMsMax);
         self::assertSame(150, $toolGroup->responseBytesSum);
-        self::assertSame([[null, 5], ['SK', 1]], $this->toPairs($toolGroup->countries));
+        self::assertSame([[null, 5], [self::COUNTRY_SK, 1]], $this->toPairs($toolGroup->countries));
         self::assertSame(2, $toolGroup->distinctIps);
-        self::assertCount(ApiLogHourlyGroup::CONTEXT_IDS_MAX, $toolGroup->contextIds);
+        self::assertSame(
+            [$confirmation->contextId, $limited->contextId, $denied->contextId, $failedWrite->contextId, $read->contextId],
+            $toolGroup->contextIds,
+        );
         self::assertSame(self::TOKEN_A, $toolGroup->credential?->name);
 
         $connectionGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: ApiLogConnectionOperation::Created->value);
@@ -307,8 +352,8 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $authFailureGroup = $this->findGroup(groups: $groups, hour: $hour, userId: null, operation: null);
         self::assertSame(3, $authFailureGroup->authFailures);
         self::assertSame([[self::UNKNOWN_TOKEN, 2], [self::MISSING_TOKEN, 1]], $this->toPairs($authFailureGroup->failureReasons));
-        self::assertSame([['CZ', 3]], $this->toPairs($authFailureGroup->countries));
-        self::assertSame([[self::USER_AGENT_CURL, 2], [self::USER_AGENT_PYTHON, 1]], $this->toPairs($authFailureGroup->userAgents));
+        self::assertSame([[], []], [$authFailureGroup->countries, $authFailureGroup->userAgents]);
+        self::assertSame([[self::IP_THREE, 3]], $this->toPairs($authFailureGroup->ips));
 
         $ipGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_TWO, operation: self::TOOL_A);
         self::assertSame(12, $ipGroup->distinctIps);
@@ -317,6 +362,48 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
 
         self::assertSame(1, $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_BOUNDARY, operation: self::TOOL_A)->toolCalls);
         self::assertSame(1, $this->findGroup(groups: $groups, hour: $hour->modify('+1 hour'), userId: self::USER_BOUNDARY, operation: self::TOOL_A)->toolCalls);
+    }
+
+    public function testRejectedTokenAddsOnlyItsIpToTheOriginOfTheConnection(): void
+    {
+        $hour = $this->createRecentHour();
+        $connection = $this->createConnection(authMethod: McpAuthMethod::OAuth, id: 20, name: self::CLIENT_B);
+        $call = $this->createCall(datetime: $hour->modify('+1 minute'), ip: self::IP_ONE, userId: self::USER_HOURLY, connection: $connection);
+        $call->country = self::COUNTRY_SK;
+        $call->asn = self::ASN;
+        $call->userAgent = self::USER_AGENT_CURL;
+        $rejected = $this->createAuthFailure(
+            datetime: $hour->modify('+2 minutes'),
+            ip: self::IP_TWO,
+            reason: self::REVOKED_TOKEN,
+            userAgent: self::USER_AGENT_PYTHON,
+            userId: self::USER_HOURLY,
+            connection: $connection,
+        );
+        $rejected->country = self::COUNTRY_CZ;
+        $rejected->asn = 64_500;
+        $this->insertApiLogs($call, $rejected);
+
+        $groups = $this->finder->findHourlyGroups(from: $hour, until: $hour->modify('+1 hour'));
+
+        $callGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: self::TOOL_A);
+        self::assertSame([[self::COUNTRY_SK, 1]], $this->toPairs($callGroup->countries));
+        self::assertSame([[self::ASN, 1]], $this->toPairs($callGroup->asns));
+        self::assertSame([[self::USER_AGENT_CURL, 1]], $this->toPairs($callGroup->userAgents));
+        self::assertSame([[self::IP_ONE, 1]], $this->toPairs($callGroup->ips));
+
+        $rejectedGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: null);
+        self::assertSame($callGroup->credential?->getKey(), $rejectedGroup->credential?->getKey());
+        self::assertSame(1, $rejectedGroup->authFailures);
+        self::assertSame([[], [], []], [$rejectedGroup->countries, $rejectedGroup->asns, $rejectedGroup->userAgents]);
+        self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->ips));
+    }
+
+    private function createRecentHour(): DateTimeImmutable
+    {
+        $timezone = new DateTimeZone(self::TIMEZONE_UTC);
+
+        return new DateTimeImmutable(new DateTimeImmutable('-2 hours', $timezone)->format(self::HOUR_FORMAT), $timezone);
     }
 
     private function insertAuthFailures(): void
@@ -343,12 +430,12 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $clientB = $this->createConnection(authMethod: McpAuthMethod::OAuth, id: 20, name: self::CLIENT_B);
         $tokenC = $this->createConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: 30, name: 'Token C');
 
-        $a = $this->createCall(datetime: $now->modify('-50 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA, contextId: 'context-a');
+        $a = $this->createCall(datetime: $now->modify('-50 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA, contextId: self::CONTEXT_A);
         $b = $this->createCall(datetime: $now->modify('-40 minutes'), ip: self::IP_TWO, userId: self::USER_TWO, connection: $clientB, outcome: ApiLogOutcome::Error);
         $b->operation = self::TOOL_B;
         $c = $this->createApiLog(datetime: $now->modify('-30 minutes'), event: ApiLogEvent::AccessDenied, outcome: ApiLogOutcome::Denied, userId: self::USER_ONE, connection: $clientB);
         $c->ip = self::IP_ONE;
-        $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL, contextId: 'context-d');
+        $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL, contextId: self::CONTEXT_D);
         $e = $this->createApiLog(datetime: $now->modify('-10 minutes'), event: ApiLogEvent::Connection, userId: self::USER_TWO, connection: $tokenC);
         $e->operation = ApiLogConnectionOperation::Created->value;
         $f = $this->createCall(datetime: $now->modify('+30 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
@@ -383,9 +470,18 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         string $ip,
         string $reason,
         string $userAgent,
+        ?int $userId = null,
+        ?McpConnection $connection = null,
         ?string $contextId = null,
     ): ApiLog {
-        $apiLog = $this->createApiLog(datetime: $datetime, event: ApiLogEvent::AuthFailure, outcome: ApiLogOutcome::Unauthenticated, contextId: $contextId);
+        $apiLog = $this->createApiLog(
+            datetime: $datetime,
+            event: ApiLogEvent::AuthFailure,
+            outcome: ApiLogOutcome::Unauthenticated,
+            userId: $userId,
+            connection: $connection,
+            contextId: $contextId,
+        );
         $apiLog->ip = $ip;
         $apiLog->failureReason = $reason;
         $apiLog->userAgent = $userAgent;

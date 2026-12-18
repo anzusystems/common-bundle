@@ -24,8 +24,8 @@ use Throwable;
 final readonly class ApiUsageProcessFacade
 {
     public const string ERROR_REPLACE_FAILED = 'api_usage_hourly_replace_failed';
-    public const int DELETE_BATCH_SIZE = 10_000;
 
+    private const int DELETE_BATCH_SIZE = 10_000;
     private const int RECENT_HOURS = 3;
     private const string TIMEZONE_UTC = 'UTC';
     private const string NEXT_HOUR = '+1 hour';

@@ -12,16 +12,28 @@ use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
 use DateTimeImmutable;
 use MongoDB\BSON\UTCDateTime;
+use MongoDB\Database;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
 {
     use ApiLogTestTrait;
 
     private const string UNKNOWN_FIELD = 'fieldOfANewerRelease';
+    private const string VALIDATED_COLLECTION = 'apiLogsMessageHandlerTest';
+
+    private Database $database;
 
     protected function setUp(): void
     {
+        $this->database = self::getContainer()->get('anzu_mongo_api_log_database');
+        $this->database->dropCollection(self::VALIDATED_COLLECTION);
         $this->clearApiLogs();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->database->dropCollection(self::VALIDATED_COLLECTION);
     }
 
     public function testRepeatedMessageWritesOneDocument(): void
@@ -41,6 +53,23 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
             $apiLog->datetime->format('Y-m-d\TH:i:s.v'),
             $documents[0][ApiLog::FIELD_DATETIME]->toDateTime()->format('Y-m-d\TH:i:s.v'),
         );
+    }
+
+    public function testOtherWriteErrorThanARepeatedMessageIsThrown(): void
+    {
+        $this->database->createCollection(self::VALIDATED_COLLECTION, [
+            'validator' => [
+                self::UNKNOWN_FIELD => [
+                    '$exists' => true,
+                ],
+            ],
+        ]);
+        $apiLog = $this->createApiLog(datetime: new DateTimeImmutable());
+        $handler = new ApiLogMessageHandler($this->database->selectCollection(self::VALIDATED_COLLECTION));
+
+        $this->expectException(BulkWriteException::class);
+
+        $handler(new ApiLogMessage(id: $apiLog->id, record: $apiLog->toRecord()));
     }
 
     public function testFieldUnknownToThisReleaseIsWritten(): void

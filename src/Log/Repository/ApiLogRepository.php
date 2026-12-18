@@ -81,7 +81,7 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             'skip' => $filter->offset,
             'limit' => $filter->limit + self::LOOKAHEAD,
             'maxTimeMS' => $this->queryMaxTimeMs,
-            'typeMap' => self::RAW_ARRAY_TYPE_MAP,
+            'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,
         ]);
 
         return $this->createApiLogs($documents);
@@ -168,7 +168,7 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             'sort' => [MongoHelper::FIELD_ID => MongoHelper::SORT_DESC],
             'limit' => $limit,
             'maxTimeMS' => $this->queryMaxTimeMs,
-            'typeMap' => self::RAW_ARRAY_TYPE_MAP,
+            'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,
         ]);
 
         return $this->createApiLogs($documents);

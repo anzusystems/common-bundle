@@ -27,11 +27,6 @@ abstract class AbstractLogRepository extends AbstractAnzuMongoRepository
     private const int LIMIT_MIN = 1;
     private const string ID_LOWER_BOUND_SLACK = '-1 minute';
     private const string ID_UPPER_BOUND_SLACK = '+1 day';
-    private const array RAW_ARRAY_TYPE_MAP = [
-        'root' => 'array',
-        'document' => 'array',
-        'array' => 'array',
-    ];
 
     /**
      * @return list<array<string, mixed>>
@@ -67,7 +62,7 @@ abstract class AbstractLogRepository extends AbstractAnzuMongoRepository
             ],
             'limit' => max(self::LIMIT_MIN, $limit),
             'maxTimeMS' => $this->queryMaxTimeMs,
-            'typeMap' => self::RAW_ARRAY_TYPE_MAP,
+            'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,
         ]);
 
         return MongoHelper::sortNewestFirst(array_values($documents->toArray()), self::FIELD_DATETIME);

@@ -31,8 +31,9 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 
 `breakdown` is `{countries: [{value, count}], asns: [{value, count}], userAgentFamilies: [{value, count}]}` with at most
 10, 10 and 5 values, sorted by `count`. `value: null` is a request without the `CF-IPCountry` or `X-Client-Asn` header;
-an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys. `connection` records count into none of the values: a
-connection may be created in a console command or in a browser, not by the client that uses it.
+an ASN is text. `ApiUsageBreakdown::FIELD_*` are the keys. `connection` and `authFailure` records count into none of the
+values: a connection may be created in a console command or in a browser, not by the client that uses it, and anyone can
+send a rejected token.
 
 A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row
 (`AbstractApiUsageHourly::hasCounts()`). An hour changed when its number of rows, the newest `lastSeenAt` or the sum of
@@ -94,10 +95,11 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
 * `--yesterday` together with `--from` or `--to`, `--to` before `--from` or after today, or `--from` older than 30 days
   is `INVALID`.
 
-Every run takes the lock `api_usage_process` of `ApiUsageProcessLock` without waiting and renews it before each hour
-and after each batch of the cleanup. When another run holds it, the command logs a warning; without options it ends
-with `SUCCESS` (the next run comes in 10 minutes), with `--yesterday` or `--from`/`--to` with `FAILURE`, so a cron
-monitor shows the missed day.
+Every run takes the lock `api_usage_process` of `ApiUsageProcessLock` without waiting. A run without options reads its
+three hours at once and renews the lock before the detector; the other runs renew it before each hour and after each
+batch of the cleanup. When another run holds it, the command logs a warning; without options it ends with `SUCCESS` (the
+next run comes in 10 minutes), with `--yesterday` or `--from`/`--to` with `FAILURE`, so a cron monitor shows the missed
+day.
 
 Add the command to `settings.unlocked_commands`: the lock of `CommandLockSubscriber` would otherwise share one lock
 between both cron lines and a manual run, and the second one would end with code 113 without a word. A suggested
@@ -114,23 +116,27 @@ its steps; `false` means another process took the lock over, and the detector st
 
 ## Reading
 
-`ApiUsageHourlyFinder` reads the summary for an admin API. Each method takes an `ApiUsageHourlyFilter`: `channel`,
+`ApiUsageHourlyFinder` reads the summary for an admin API. The methods take an `ApiUsageHourlyFilter`: `channel`,
 the `from` and `until` hours, and optionally `userId` or one connection (`credentialType`, `credentialId`) or
 `credentialName`. `createPreviousPeriodFilter()` gives the same filter for the equally long period that ends at
-`from`.
+`from`. Only `findConnectionHistories()` and `findFirstHours()` take the channel and a batch of connections instead, the
+first of them also its own `from` and `until`.
 
 * `findTotals()`: `ApiUsageTotals` of the filter.
 * `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
   sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
   of each local day part, in time order) they are local days and `at` is the local midnight, also on a day when the
-  offset changes. `ApiUsageKeySeries::getKey()` is the key of a series: the key of the connection,
+  offset changes. The first segment has the offset valid at the local midnight of the first day, not the one valid at
+  `from`: when `from` is later on the day the offset changes, the list still starts with the segment before the change.
+  `ApiUsageKeySeries::getKey()` is the key of a series: the key of the connection,
   `ApiLogCredential::createKey()`, by connection, and the key of the client, `ApiLogCredential::createClientKey()`
   (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
 * `findUserRows()`: the users with the most calls, with the calls of the previous period.
 * `findToolRows()`, `findClientRows()`: the tools and clients with the most calls.
 * `findConnectionRows()`: the connections of one user, with their countries.
-* `findConnectionHistories()`: the hours, countries, ASNs and User-Agent families of a batch of connections, for the
-  tools the caller names; keyed by `ApiLogCredential::getKey()`.
+* `findConnectionHistories()`: the hours, countries, ASNs and User-Agent families of a batch of connections over all
+  tools; the tools the caller names only get their own call counts in `operationCalls` of each hour. Keyed by
+  `ApiLogCredential::getKey()`.
 * `findFirstHours()`: the first hour of each connection of a batch, keyed the same way.
 
 The caller sets the limits. `ApiUsageTotals`, the `*Stats` classes and `ApiUsagePoint` carry `#[Serialize]`, so an API

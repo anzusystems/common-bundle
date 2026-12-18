@@ -24,8 +24,6 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     public const int OPERATION_MAX_LENGTH = 128;
     public const int CREDENTIAL_NAME_MAX_LENGTH = 255;
     public const int CREDENTIAL_CLIENT_ID_MAX_LENGTH = 255;
-    // The SQL digest of an hour sums these fields, getDigestCounters() the same counters: a counter missing in one of
-    // them makes the digests always differ, and every run rewrites the recent hours.
     public const array DIGEST_COUNTER_FIELDS = [
         'calls',
         'writes',
@@ -122,8 +120,7 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
 
     public function getDigestCounters(): int
     {
-        return $this->calls + $this->writes + $this->confirmations + $this->errors + $this->denied + $this->limited
-            + $this->authFailures + $this->unknownTokenFailures + $this->distinctIps;
+        return array_map(fn (string $field): int => $this->{$field}, self::DIGEST_COUNTER_FIELDS) |> array_sum(...);
     }
 
     public function hasCounts(): bool

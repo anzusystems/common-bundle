@@ -12,6 +12,11 @@ final class MongoHelper
 {
     public const string FIELD_ID = '_id';
     public const int SORT_DESC = -1;
+    public const array RAW_ARRAY_TYPE_MAP = [
+        'root' => 'array',
+        'document' => 'array',
+        'array' => 'array',
+    ];
 
     private const int TIMESTAMP_MIN = 0;
     private const int TIMESTAMP_MAX = 0xFFFFFFFF;

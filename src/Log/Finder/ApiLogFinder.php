@@ -14,8 +14,10 @@ use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogMyCallFilter;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogHourlyRepository;
 use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Validator\Validator;
 use DateTimeImmutable;
+use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 
 final readonly class ApiLogFinder
@@ -26,6 +28,13 @@ final readonly class ApiLogFinder
     public const int LIMIT_DEFAULT = 20;
 
     private const string RETENTION_MODIFIER = '-%d days';
+    // Another person can cause the other events of a user: an admin who revokes a connection, or whoever sends its old token.
+    private const array USER_EVENTS = [
+        ApiLogEvent::ToolCall,
+        ApiLogEvent::Confirmation,
+        ApiLogEvent::RateLimited,
+        ApiLogEvent::AccessDenied,
+    ];
 
     public function __construct(
         private ApiLogRepository $apiLogRepository,
@@ -39,6 +48,8 @@ final readonly class ApiLogFinder
      */
     public function findCalls(ApiLogCallFilter $filter): ApiInfiniteResponseList
     {
+        $this->validator->validate($filter);
+
         return $this->findCallsByFilterAndUser(filter: $filter, userId: $filter->userId);
     }
 
@@ -47,7 +58,13 @@ final readonly class ApiLogFinder
      */
     public function findCallsByUser(ApiLogMyCallFilter $filter, int $userId): ApiInfiniteResponseList
     {
-        return $this->findCallsByFilterAndUser(filter: $filter, userId: $userId);
+        $this->validator->validate($filter);
+        $events = $this->resolveUserEvents($filter->events);
+        if (empty($events)) {
+            return $this->createList(items: new ArrayCollection(), limit: $filter->limit, offset: $filter->offset);
+        }
+
+        return $this->findCallsByFilterAndUser(filter: clone($filter, ['events' => $events]), userId: $userId);
     }
 
     /**
@@ -85,8 +102,6 @@ final readonly class ApiLogFinder
      */
     private function findCallsByFilterAndUser(AbstractApiLogCallFilter $filter, ?int $userId): ApiInfiniteResponseList
     {
-        $this->validator->validate($filter);
-
         return $this->createList(
             items: $this->apiLogRepository->findAllByCallFilter(
                 filter: $filter,
@@ -97,6 +112,20 @@ final readonly class ApiLogFinder
             limit: $filter->limit,
             offset: $filter->offset,
         );
+    }
+
+    /**
+     * @param list<ApiLogEvent> $events
+     *
+     * @return list<ApiLogEvent>
+     */
+    private function resolveUserEvents(array $events): array
+    {
+        if (empty($events)) {
+            return self::USER_EVENTS;
+        }
+
+        return array_filter($events, static fn (ApiLogEvent $event): bool => $event->in(self::USER_EVENTS)) |> array_values(...);
     }
 
     private function resolveFrom(?DateTimeImmutable $from): DateTimeImmutable

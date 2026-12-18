@@ -36,6 +36,9 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     private const int CONNECTION_ID = 12;
     private const string CLIENT_IP = '203.0.113.9';
     private const string USER_AGENT = 'claude-code/2.1';
+    private const string HEADER_COUNTRY = 'CF-IPCountry';
+    private const string HEADER_ASN = 'X-Client-Asn';
+    private const string HEADER_USER_AGENT = 'User-Agent';
     private const string TOOL = 'example_tool';
     private const string FAILURE_REASON = 'unknownToken';
     private const string TOKEN_KIND = 'personalAccessToken';
@@ -88,7 +91,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     ): void {
         $request = Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
         $request->headers->add($headers);
-        $request->headers->set('User-Agent', self::USER_AGENT);
+        $request->headers->set(self::HEADER_USER_AGENT, self::USER_AGENT);
         $this->requestStack->push($request);
 
         $this->collector->recordRejected(event: ApiLogEvent::RateLimited, userId: self::USER_ID, connection: null);
@@ -113,17 +116,17 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     public static function requestHeadersProvider(): array
     {
         return [
-            'country and network' => [['CF-IPCountry' => 'SK', 'X-Client-Asn' => '13335'], 'SK', 13_335],
-            'unknown country of Cloudflare' => [['CF-IPCountry' => 'XX'], 'XX', null],
+            'country and network' => [[self::HEADER_COUNTRY => 'SK', self::HEADER_ASN => '13335'], 'SK', 13_335],
+            'unknown country of Cloudflare' => [[self::HEADER_COUNTRY => 'XX'], 'XX', null],
             'no headers' => [[], null, null],
-            'invalid values' => [['CF-IPCountry' => 'abc', 'X-Client-Asn' => 'abc'], null, null],
+            'invalid values' => [[self::HEADER_COUNTRY => 'abc', self::HEADER_ASN => 'abc'], null, null],
         ];
     }
 
     public function testLongValuesAreTruncated(): void
     {
         $request = Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
-        $request->headers->set('User-Agent', str_repeat('u', ApiLog::USER_AGENT_MAX_LENGTH + 1));
+        $request->headers->set(self::HEADER_USER_AGENT, str_repeat('u', ApiLog::USER_AGENT_MAX_LENGTH + 1));
         $this->requestStack->push($request);
 
         $this->collector->recordToolCall(
@@ -220,6 +223,24 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
             'without params' => [null],
             'with params' => [['reason' => 'leak']],
         ];
+    }
+
+    public function testInfiniteNumberInParamsIsWrittenAsText(): void
+    {
+        /** @var array<string, mixed> $params */
+        $params = json_decode(json: '{"limit": 1e999, "range": {"min": -1e999, "max": 1.5}}', associative: true, flags: JSON_THROW_ON_ERROR);
+
+        $this->collector->recordConnectionEvent(
+            connection: $this->createConnection(),
+            userId: self::USER_ID,
+            operation: ApiLogConnectionOperation::Created,
+            params: $params,
+        );
+
+        self::assertSame(
+            ['limit' => 'INF', 'range' => ['min' => '-INF', 'max' => 1.5]],
+            $this->findApiLogDocuments()[0][ApiLog::FIELD_PARAMS],
+        );
     }
 
     public function testAuthFailureWithoutAConnectionHasNoOwner(): void

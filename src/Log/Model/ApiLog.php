@@ -334,6 +334,7 @@ final class ApiLog
             fn (mixed $value): mixed => match (true) {
                 is_string($value) => mb_substr(string: $value, start: 0, length: self::PARAMS_TEXT_MAX_LENGTH),
                 is_array($value) => $this->truncateTexts($value),
+                is_float($value) && false === is_finite($value) => (string) $value,
                 default => $value,
             },
             $values,

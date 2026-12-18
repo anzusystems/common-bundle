@@ -929,8 +929,8 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
 `country`, `asn` and `userAgent` (300 characters at most). `ApiLog` owns the field names and the limits.
 
 * Never written: a token or any part of it, the body of a response, `initialize` and `tools/list`.
-* `params`: every text 1 000 characters at most; when the whole JSON is longer than `ApiLog::PARAMS_MAX_BYTES`
-  (16 384 bytes), it is replaced by `{"_truncatedBytes": <length>}`.
+* `params`: every text 1 000 characters at most, an infinite number (`1e999`) as the text `INF`; when the whole JSON is
+  longer than `ApiLog::PARAMS_MAX_BYTES` (16 384 bytes), it is replaced by `{"_truncatedBytes": <length>}`.
 * `country` is the `CF-IPCountry` header when it has two letters or digits, `asn` the `X-Client-Asn` header when it is
   a whole number; both are `null` without the header.
 * In a batch request each tool call has its own record; `contextId` and `httpStatus` are shared by the request.
@@ -990,7 +990,10 @@ summary. The filters in `Log\Model\Filter` are request DTOs a controller takes w
 
 * `ApiLogCallFilter` and `ApiLogMyCallFilter` (`AbstractApiLogCallFilter`): `channel`, `from`, `to`, `credentialType`,
   `credentialId`, `credentialName`, `operation`, `ip`, `outcomes`, `events`, `contextIds` (50 values at most), `limit`
-  and `offset`; `ApiLogCallFilter` also `userId`. `findCallsByUser()` always takes the user from its argument.
+  and `offset`; `ApiLogCallFilter` also `userId`. `findCallsByUser()` always takes the user from its argument and
+  returns only `toolCall`, `confirmation`, `rateLimited` and `accessDenied` records: all four without `events`, other
+  requested events are dropped, and the list is empty when none is left. The other events of a user can hold the data of
+  somebody else, e.g. the ID, IP and User-Agent of an admin who revoked the connection.
 * `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`.
 
 A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take

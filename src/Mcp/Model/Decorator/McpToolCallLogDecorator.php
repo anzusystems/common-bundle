@@ -79,7 +79,7 @@ final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
         get => $this->readInt($this->document, McpLogger::FIELD_DURATION_MS);
     }
 
-    #[McpField(description: self::TRUNCATED_DESCRIPTION)]
+    #[McpField(description: self::TRUNCATED_DESCRIPTION . ' An error read from the API log is cut to its first ' . ApiLog::ERROR_MAX_LENGTH . ' characters without that ending, so one of exactly that length is probably incomplete.')]
     #[Serialize]
     public ?string $error {
         get => $this->readTruncated($this->document, McpLogger::FIELD_ERROR);

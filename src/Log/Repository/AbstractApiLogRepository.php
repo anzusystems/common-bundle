@@ -21,11 +21,6 @@ abstract readonly class AbstractApiLogRepository
 {
     protected const string KEY_VALUE = 'value';
     protected const string RESULT_COUNT = 'count';
-    protected const array RAW_ARRAY_TYPE_MAP = [
-        'root' => 'array',
-        'document' => 'array',
-        'array' => 'array',
-    ];
 
     public function __construct(
         protected MongoCollection $apiLogCollection,
@@ -87,7 +82,7 @@ abstract readonly class AbstractApiLogRepository
     {
         return $this->apiLogCollection->aggregate($pipeline, [
             'maxTimeMS' => $maxTimeMs,
-            'typeMap' => self::RAW_ARRAY_TYPE_MAP,
+            'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,
         ])->toArray() |> array_values(...);
     }
 }

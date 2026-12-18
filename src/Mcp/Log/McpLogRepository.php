@@ -15,11 +15,6 @@ final readonly class McpLogRepository
     private const string MONGO_GTE = '$gte';
     private const int LIMIT_MIN = 1;
     private const string ID_LOWER_BOUND_SLACK = '-1 minute';
-    private const array RAW_ARRAY_TYPE_MAP = [
-        'root' => 'array',
-        'document' => 'array',
-        'array' => 'array',
-    ];
 
     public function __construct(
         private Collection $mcpLogCollection,
@@ -46,7 +41,7 @@ final readonly class McpLogRepository
             ],
             'limit' => max(self::LIMIT_MIN, $limit),
             'maxTimeMS' => $this->queryMaxTimeMs,
-            'typeMap' => self::RAW_ARRAY_TYPE_MAP,
+            'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,
         ]);
 
         return MongoHelper::sortNewestFirst(array_values($documents->toArray()), McpLogger::FIELD_DATETIME);

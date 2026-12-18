@@ -23,6 +23,7 @@ final class ClientIpHelper
             return '';
         }
 
-        return IpUtils::anonymize(ip: $clientIp, v4Bytes: self::IPV4_ANONYMIZED_BYTES, v6Bytes: self::IPV6_ANONYMIZED_BYTES);
+        // @phpstan-ignore anzu.namedArguments (Symfony 7 reads the byte counts by position, its signature does not declare them)
+        return IpUtils::anonymize($clientIp, self::IPV4_ANONYMIZED_BYTES, self::IPV6_ANONYMIZED_BYTES);
     }
 }
