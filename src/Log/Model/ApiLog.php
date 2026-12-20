@@ -24,6 +24,8 @@ final class ApiLog
     public const int ERROR_MAX_LENGTH = 500;
     public const int USER_AGENT_MAX_LENGTH = 300;
     public const int PARAMS_MAX_BYTES = 16_384;
+    // MongoDB supports 100 nested levels; the document around the params is one of them.
+    public const int PARAMS_MAX_DEPTH = 99;
     public const string PARAMS_TRUNCATED_KEY = '_truncatedBytes';
 
     public const string KEY_TYPE = 'type';
@@ -66,6 +68,8 @@ final class ApiLog
     public const string FIELD_USER_AGENT = 'userAgent';
 
     private const int PARAMS_JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
+    private const string NULL_BYTE = "\0";
+    private const string KEY_REPLACEMENT = "\u{FFFD}";
     private const string MILLISECONDS_FORMAT = 'Uv';
 
     #[Serialize]
@@ -314,13 +318,14 @@ final class ApiLog
      */
     private function limitParams(array $params): array
     {
-        $truncated = $this->truncateTexts($params);
-        $bytes = json_encode(value: $truncated, flags: self::PARAMS_JSON_FLAGS) |> strlen(...);
-        if ($bytes > self::PARAMS_MAX_BYTES) {
-            return [self::PARAMS_TRUNCATED_KEY => $bytes];
+        $storable = $this->createStorableValues($params);
+        $json = json_encode(value: $storable, flags: self::PARAMS_JSON_FLAGS);
+        // json_validate() counts the values inside the deepest level as one more level.
+        if (strlen($json) > self::PARAMS_MAX_BYTES || false === json_validate(json: $json, depth: self::PARAMS_MAX_DEPTH + 1)) {
+            return [self::PARAMS_TRUNCATED_KEY => strlen($json)];
         }
 
-        return $truncated;
+        return $storable;
     }
 
     /**
@@ -328,16 +333,31 @@ final class ApiLog
      *
      * @return array<array-key, mixed>
      */
-    private function truncateTexts(array $values): array
+    private function createStorableValues(array $values): array
     {
-        return array_map(
-            fn (mixed $value): mixed => match (true) {
+        $storable = [];
+        foreach ($values as $key => $value) {
+            $storable[$this->createStorableKey($key)] = match (true) {
                 is_string($value) => mb_substr(string: $value, start: 0, length: self::PARAMS_TEXT_MAX_LENGTH),
-                is_array($value) => $this->truncateTexts($value),
+                is_array($value) => $this->createStorableValues($value),
                 is_float($value) && false === is_finite($value) => (string) $value,
                 default => $value,
-            },
-            $values,
-        );
+            };
+        }
+
+        return $storable;
+    }
+
+    /**
+     * MongoDB refuses an empty key and a null byte in a key. A visible replacement keeps the key apart from the same key
+     * without the null byte.
+     */
+    private function createStorableKey(int|string $key): int|string
+    {
+        return match (true) {
+            '' === $key => self::KEY_REPLACEMENT,
+            is_string($key) => str_replace(search: self::NULL_BYTE, replace: self::KEY_REPLACEMENT, subject: $key),
+            default => $key,
+        };
     }
 }

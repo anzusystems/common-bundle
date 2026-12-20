@@ -56,9 +56,10 @@ the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCount
    {
    }
    ```
-   `channel` comes before `hour` in both indexes because every query of the summary has `channel = ?`: the `hour`
-   ranges are read from the index, and the first hour of a connection is a loose index scan. The enum columns are
-   32 characters long so that the unique key fits into the 3 072 bytes of an InnoDB key.
+   `channel` comes before `hour` in both indexes because every query of `ApiUsageHourlyFinder` has `channel = ?`: the
+   `hour` ranges are read from the index. The recompute and the cleanup filter only by `hour` and use the unique key,
+   which starts with it. The enum columns are 32 characters long so that the unique key fits into the 3 072 bytes of an
+   InnoDB key.
 2. Point the bundle to it:
    ```yaml
    anzu_systems_common:
@@ -119,8 +120,7 @@ its steps; `false` means another process took the lock over, and the detector st
 `ApiUsageHourlyFinder` reads the summary for an admin API. The methods take an `ApiUsageHourlyFilter`: `channel`,
 the `from` and `until` hours, and optionally `userId` or one connection (`credentialType`, `credentialId`) or
 `credentialName`. `createPreviousPeriodFilter()` gives the same filter for the equally long period that ends at
-`from`. Only `findConnectionHistories()` and `findFirstHours()` take the channel and a batch of connections instead, the
-first of them also its own `from` and `until`.
+`from`. Only `findConnectionHistories()` takes the channel, a batch of connections and its own `from` and `until` instead.
 
 * `findTotals()`: `ApiUsageTotals` of the filter.
 * `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
@@ -131,13 +131,12 @@ first of them also its own `from` and `until`.
   `ApiUsageKeySeries::getKey()` is the key of a series: the key of the connection,
   `ApiLogCredential::createKey()`, by connection, and the key of the client, `ApiLogCredential::createClientKey()`
   (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
-* `findUserRows()`: the users with the most calls, with the calls of the previous period.
-* `findToolRows()`, `findClientRows()`: the tools and clients with the most calls.
-* `findConnectionRows()`: the connections of one user, with their countries.
+* `findUserStats()`: the users with the most calls, with the calls of the previous period.
+* `findToolStats()`, `findClientStats()`: the tools and clients with the most calls.
+* `findConnectionStats()`: the connections of one user, with their countries.
 * `findConnectionHistories()`: the hours, countries, ASNs and User-Agent families of a batch of connections over all
   tools; the tools the caller names only get their own call counts in `operationCalls` of each hour. Keyed by
   `ApiLogCredential::getKey()`.
-* `findFirstHours()`: the first hour of each connection of a batch, keyed the same way.
 
 The caller sets the limits. `ApiUsageTotals`, the `*Stats` classes and `ApiUsagePoint` carry `#[Serialize]`, so an API
 returns them as they are. The results of `findSeries()` and `findConnectionHistories()` do not, an API maps them itself.

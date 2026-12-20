@@ -23,12 +23,10 @@ final class CreateApiLogCollectionCommand extends Command
     public const int TTL_SECONDS = ApiLog::RETENTION_DAYS * self::SECONDS_PER_DAY;
 
     private const int SECONDS_PER_DAY = 86_400;
-    private const int NAMESPACE_EXISTS_ERROR_CODE = 48;
-    private const int SORT_ASC = 1;
     private const string EXPIRE_AFTER_SECONDS = 'expireAfterSeconds';
     private const string INDEX_KEY = 'key';
     private const string PARTIAL_FILTER_EXPRESSION = 'partialFilterExpression';
-    private const array TTL_KEY = [ApiLog::FIELD_DATETIME => self::SORT_ASC];
+    private const array TTL_KEY = [ApiLog::FIELD_DATETIME => MongoHelper::SORT_ASC];
 
     public function __construct(
         private readonly Database $apiLogDatabase,
@@ -56,7 +54,7 @@ final class CreateApiLogCollectionCommand extends Command
         try {
             $this->apiLogDatabase->createCollection($this->apiLogCollectionName);
         } catch (CommandException $exception) {
-            if (self::NAMESPACE_EXISTS_ERROR_CODE !== $exception->getCode()) {
+            if (MongoHelper::NAMESPACE_EXISTS_ERROR_CODE !== $exception->getCode()) {
                 throw $exception;
             }
             $this->reportExistingCollection($io);
@@ -103,14 +101,14 @@ final class CreateApiLogCollectionCommand extends Command
             $this->listIndexes(),
         );
         $names = $this->apiLogDatabase->selectCollection($this->apiLogCollectionName)->createIndexes([
-            [self::INDEX_KEY => [ApiLog::FIELD_USER_ID => self::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
+            [self::INDEX_KEY => [ApiLog::FIELD_USER_ID => MongoHelper::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
             [self::INDEX_KEY => [
-                ApiLog::FIELD_CREDENTIAL_TYPE => self::SORT_ASC,
-                ApiLog::FIELD_CREDENTIAL_ID => self::SORT_ASC,
+                ApiLog::FIELD_CREDENTIAL_TYPE => MongoHelper::SORT_ASC,
+                ApiLog::FIELD_CREDENTIAL_ID => MongoHelper::SORT_ASC,
                 MongoHelper::FIELD_ID => MongoHelper::SORT_DESC,
             ]],
-            [self::INDEX_KEY => [ApiLog::FIELD_CONTEXT_ID => self::SORT_ASC]],
-            [self::INDEX_KEY => [ApiLog::FIELD_IP => self::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
+            [self::INDEX_KEY => [ApiLog::FIELD_CONTEXT_ID => MongoHelper::SORT_ASC]],
+            [self::INDEX_KEY => [ApiLog::FIELD_IP => MongoHelper::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
             [
                 self::INDEX_KEY => [ApiLog::FIELD_DATETIME => MongoHelper::SORT_DESC],
                 self::PARTIAL_FILTER_EXPRESSION => [ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value],

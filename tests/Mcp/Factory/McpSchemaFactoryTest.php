@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Factory;
 
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Factory\McpSchemaFactory;
 use AnzuSystems\CommonBundle\Mcp\Model\Decorator\McpToolCallLogDecorator;
 use AnzuSystems\CommonBundle\Mcp\Model\McpPageWindow;
@@ -221,10 +222,10 @@ final class McpSchemaFactoryTest extends TestCase
         $schema = new McpSchemaFactory()
             ->createForClass(McpToolCallLogDecorator::class);
 
-        self::assertSame(
-            ['type' => 'object', 'additionalProperties' => true],
-            $schema[McpSchemaFactory::PROPERTIES]['params'],
-        );
+        $params = $schema[McpSchemaFactory::PROPERTIES]['params'];
+        self::assertStringContainsString(ApiLog::PARAMS_TRUNCATED_KEY, $params[McpSchemaFactory::DESCRIPTION]);
+        unset($params[McpSchemaFactory::DESCRIPTION]);
+        self::assertSame(['type' => 'object', 'additionalProperties' => true], $params);
     }
 
     /**

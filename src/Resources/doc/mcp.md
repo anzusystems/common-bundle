@@ -74,7 +74,8 @@ infrastructure after a bundle upgrade.
    anzu_systems_common:
        api_log:
            enabled: '%env(bool:ANZU_API_LOG_ENABLED)%'
-           collection: 'apiLogs'
+           mongo:
+               collection: 'apiLogs'
            rejected_request_rate_limiter: 'limiter.mcp_rejected_request_log'
    ```
    `enabled` only switches the sending: the worker, the command and the reading services exist with `false` too. It is
@@ -929,8 +930,10 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
 `country`, `asn` and `userAgent` (300 characters at most). `ApiLog` owns the field names and the limits.
 
 * Never written: a token or any part of it, the body of a response, `initialize` and `tools/list`.
-* `params`: every text 1 000 characters at most, an infinite number (`1e999`) as the text `INF`; when the whole JSON is
-  longer than `ApiLog::PARAMS_MAX_BYTES` (16 384 bytes), it is replaced by `{"_truncatedBytes": <length>}`.
+* `params`: every text 1 000 characters at most, an infinite number (`1e999`) as the text `INF`, an empty key and a
+  null byte in a key as the character `U+FFFD`; when the whole JSON is longer than `ApiLog::PARAMS_MAX_BYTES`
+  (16 384 bytes) or nested deeper than `ApiLog::PARAMS_MAX_DEPTH` (99 levels), it is replaced by
+  `{"_truncatedBytes": <length>}`.
 * `country` is the `CF-IPCountry` header when it has two letters or digits, `asn` the `X-Client-Asn` header when it is
   a whole number; both are `null` without the header.
 * In a batch request each tool call has its own record; `contextId` and `httpStatus` are shared by the request.
@@ -1026,7 +1029,7 @@ narrows the scan. Assumptions behind the bounds:
   index on `appLogs` / `auditLogs` is the real fix for by-context lookups on busy collections.
 * `apiLogs` gets its `_id` at the same moment as `datetime`, so its `_id` range has no margin. With
   `api_log.enabled: true`, `get_logs_by_context` reads the tool calls from `apiLogs` instead of `mcpLogs`, in the same
-  output shape.
+  output shape. They are sorted by `datetime`, because an `_id` has no order within one second.
 
 ## Existing ids
 

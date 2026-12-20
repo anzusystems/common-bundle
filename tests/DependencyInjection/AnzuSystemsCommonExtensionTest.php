@@ -55,6 +55,9 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     private const string MONGO_URI = 'mongodb://localhost:27017';
     private const string MONGO_DATABASE = 'logs';
     private const string REJECTED_REQUEST_RATE_LIMITER_ID = 'limiter.mcp_rejected_request_log';
+    private const string API_LOG_COLLECTION_NAME = 'exampleApiLogs';
+    private const string USAGE_HOURLY_ENTITY_CLASS = 'usage_hourly_entity_class';
+    private const string USAGE_HOURLY_RETENTION_DAYS = 'usage_hourly_retention_days';
 
     public function testRateLimiterLocksTheSlidingWindowWithARedisLockFactory(): void
     {
@@ -241,6 +244,26 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
     }
 
+    public function testApiLogCollectionNameIsAnOptionOfTheMongoSection(): void
+    {
+        $container = $this->buildContainer(apiLog: ['mongo' => ['collection' => self::API_LOG_COLLECTION_NAME]]);
+
+        $collection = $container->getDefinition('anzu_mongo_api_log_collection');
+        self::assertSame(self::MONGO_DATABASE, $collection->getArgument('$databaseName'));
+        self::assertSame(self::API_LOG_COLLECTION_NAME, $collection->getArgument('$collectionName'));
+        self::assertSame(
+            self::API_LOG_COLLECTION_NAME,
+            $container->getDefinition(CreateApiLogCollectionCommand::class)->getArgument('$apiLogCollectionName'),
+        );
+    }
+
+    public function testDisabledLogsDisableTheApiLog(): void
+    {
+        $container = $this->buildContainer(mcp: ['enabled' => false], apiLog: ['enabled' => true], logsEnabled: false);
+
+        self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
+    }
+
     public function testRejectedRequestListenerGetsTheRouteOfTheServerAndTheRecordLimiter(): void
     {
         $container = $this->buildContainer(apiLog: ['enabled' => true]);
@@ -286,7 +309,7 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
      */
     public function testApiUsageIsRegisteredOnlyWithTheEntityClass(?string $entityClass): void
     {
-        $container = $this->buildContainer(apiLog: ['usage_hourly_entity_class' => $entityClass, 'usage_hourly_retention_days' => 181]);
+        $container = $this->buildContainer(apiLog: [self::USAGE_HOURLY_ENTITY_CLASS => $entityClass, self::USAGE_HOURLY_RETENTION_DAYS => 181]);
 
         $registered = is_string($entityClass);
         self::assertSame($registered, $container->hasDefinition(ApiUsageHourlyFinder::class));
@@ -329,17 +352,17 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     public static function invalidApiLogProvider(): array
     {
         return [
-            'entity class of another kind' => [['usage_hourly_entity_class' => Example::class]],
-            'retention shorter than the api log' => [['usage_hourly_entity_class' => ApiUsageHourly::class, 'usage_hourly_retention_days' => 30]],
+            'entity class of another kind' => [[self::USAGE_HOURLY_ENTITY_CLASS => Example::class]],
+            'retention shorter than the api log' => [[self::USAGE_HOURLY_ENTITY_CLASS => ApiUsageHourly::class, self::USAGE_HOURLY_RETENTION_DAYS => 30]],
         ];
     }
 
     public function testApiUsageWithoutLogsFailsAtCompileTime(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('usage_hourly_entity_class');
+        $this->expectExceptionMessage(self::USAGE_HOURLY_ENTITY_CLASS);
 
-        $this->buildContainer(apiLog: ['usage_hourly_entity_class' => ApiUsageHourly::class], logsEnabled: false);
+        $this->buildContainer(apiLog: [self::USAGE_HOURLY_ENTITY_CLASS => ApiUsageHourly::class], logsEnabled: false);
     }
 
     private function buildContainer(array $rateLimiter = [], array $mcp = [], array $apiLog = [], bool $logsEnabled = true): ContainerBuilder

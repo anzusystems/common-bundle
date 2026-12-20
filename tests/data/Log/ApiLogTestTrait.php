@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Data\Log;
 
+use AnzuSystems\CommonBundle\Helper\MongoHelper;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogSubject;
@@ -79,7 +80,7 @@ trait ApiLogTestTrait
     private function findApiLogDocuments(): array
     {
         return $this->getApiLogCollection()
-            ->find([], ['sort' => [ApiLog::FIELD_ID => 1], 'typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']])
+            ->find([], ['sort' => [ApiLog::FIELD_ID => 1], 'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP])
             ->toArray();
     }
 }

@@ -29,6 +29,7 @@ final class McpToolCallLogDecorator extends AbstractMcpLogDecorator
     /**
      * @var array<string, mixed>
      */
+    #[McpField(description: 'The arguments of the call. A record read from the API log has every text cut to its first ' . ApiLog::PARAMS_TEXT_MAX_LENGTH . ' characters without any mark, so a text of exactly that length is probably incomplete. Arguments longer than ' . ApiLog::PARAMS_MAX_BYTES . ' bytes of JSON or nested deeper than ' . ApiLog::PARAMS_MAX_DEPTH . ' levels are replaced there by {"' . ApiLog::PARAMS_TRUNCATED_KEY . '": length in bytes}.')]
     #[Serialize(handler: RawArrayHandler::class)]
     public array $params {
         get => $this->readArray($this->document, McpLogger::FIELD_PARAMS);

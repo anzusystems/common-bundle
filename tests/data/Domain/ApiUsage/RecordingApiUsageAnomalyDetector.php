@@ -8,6 +8,8 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageAnomalyDetectorInterface;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessedHours;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
+use AnzuSystems\CommonBundle\Util\ResourceLocker;
+use Redis;
 use RuntimeException;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -28,12 +30,18 @@ final class RecordingApiUsageAnomalyDetector implements ApiUsageAnomalyDetectorI
     /**
      * @var list<bool>
      */
+    public private(set) array $heldLocks = [];
+
+    /**
+     * @var list<bool>
+     */
     public private(set) array $lockRenewals = [];
     public bool $isFailing = false;
 
     public function __construct(
         private readonly ApiUsageProcessLock $apiUsageProcessLock,
         private readonly ApiUsageHourlyRepository $apiUsageHourlyRepository,
+        private readonly Redis $testRedis,
     ) {
     }
 
@@ -41,6 +49,7 @@ final class RecordingApiUsageAnomalyDetector implements ApiUsageAnomalyDetectorI
     {
         $this->detectedHours[] = $hours;
         $this->storedRowCounts[] = $this->apiUsageHourlyRepository->count();
+        $this->heldLocks[] = (bool) $this->testRedis->exists(ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessLock::LOCK_NAME);
         $this->lockRenewals[] = $this->apiUsageProcessLock->renew();
         if ($this->isFailing) {
             throw new RuntimeException(self::ERROR_DETECTION_FAILED);
@@ -51,6 +60,7 @@ final class RecordingApiUsageAnomalyDetector implements ApiUsageAnomalyDetectorI
     {
         $this->detectedHours = [];
         $this->storedRowCounts = [];
+        $this->heldLocks = [];
         $this->lockRenewals = [];
         $this->isFailing = false;
     }

@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Tests\Command;
 use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
@@ -49,6 +50,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
     private const string TOOL_A = 'tool_a';
     private const string TOOL_B = 'tool_b';
+    private const string UNKNOWN_TOKEN = 'unknownToken';
     private const int USER_ID = 1;
     private const int OTHER_USER_ID = 2;
     private const int CONNECTION_ID = 10;
@@ -228,13 +230,13 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             $this->createConfirmation($at(6), $newName),
             $this->createApiLog(datetime: $at(7), event: ApiLogEvent::AccessDenied, outcome: ApiLogOutcome::Denied, userId: self::USER_ID, connection: $newName),
             $this->createApiLog(datetime: $at(8), event: ApiLogEvent::RateLimited, outcome: ApiLogOutcome::Limited, userId: self::USER_ID, connection: $newName),
-            $this->createAuthFailure($at(9), 'unknownToken'),
-            $this->createAuthFailure($at(10), 'unknownToken'),
+            $this->createAuthFailure($at(9), self::UNKNOWN_TOKEN),
+            $this->createAuthFailure($at(10), self::UNKNOWN_TOKEN),
             $this->createAuthFailure($at(11), 'malformedToken'),
             $this->createAuthFailure($at(12), 'revokedToken'),
-            $this->createAuthFailure($at(13), 'missingToken'),
+            $this->createAuthFailure($at(13), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             $this->createConnectionEvent($at(14), $newName),
-            $this->createAuthFailure($hour->modify('-1 hour +1 minute'), 'missingToken'),
+            $this->createAuthFailure($hour->modify('-1 hour +1 minute'), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             ...$this->createBreakdownRecords($at(20)),
         ];
         $this->insertApiLogs(...$apiLogs);
@@ -288,7 +290,10 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      */
     public function testLockOfAnotherProcess(array $options, int $expectedStatus): void
     {
-        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')));
+        $this->insertApiLogs(
+            $this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')),
+            $this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify('-1 day')),
+        );
         $this->otherLock = $this->createOtherLock();
         $this->otherLock->acquire();
 
@@ -355,6 +360,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame($hour->modify('+1 hour')->getTimestamp(), $detectedHours[0]->until->getTimestamp());
         self::assertCount(1, $detectedHours[0]->groups);
         self::assertSame([1], $this->anomalyDetector->storedRowCounts);
+        self::assertSame([true], $this->anomalyDetector->heldLocks);
         self::assertSame([true], $this->anomalyDetector->lockRenewals);
     }
 

@@ -24,7 +24,9 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     public const int OPERATION_MAX_LENGTH = 128;
     public const int CREDENTIAL_NAME_MAX_LENGTH = 255;
     public const int CREDENTIAL_CLIENT_ID_MAX_LENGTH = 255;
-    public const array DIGEST_COUNTER_FIELDS = [
+    public const array DIGEST_COUNTER_FIELDS = [...self::COUNTER_FIELDS, 'distinctIps'];
+
+    private const array COUNTER_FIELDS = [
         'calls',
         'writes',
         'confirmations',
@@ -33,7 +35,6 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
         'limited',
         'authFailures',
         'unknownTokenFailures',
-        'distinctIps',
     ];
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
@@ -125,14 +126,7 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
 
     public function hasCounts(): bool
     {
-        return $this->calls > 0
-            || $this->writes > 0
-            || $this->confirmations > 0
-            || $this->errors > 0
-            || $this->denied > 0
-            || $this->limited > 0
-            || $this->authFailures > 0
-            || $this->unknownTokenFailures > 0;
+        return array_any(self::COUNTER_FIELDS, fn (string $field): bool => $this->{$field} > 0);
     }
 
     public function getHour(): DateTimeImmutable

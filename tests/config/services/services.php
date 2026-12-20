@@ -92,6 +92,7 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(RecordingApiUsageAnomalyDetector::class)
         ->arg('$apiUsageProcessLock', service(ApiUsageProcessLock::class))
         ->arg('$apiUsageHourlyRepository', service(ApiUsageHourlyRepository::class))
+        ->arg('$testRedis', service('TestRedis'))
         ->public()
     ;
 

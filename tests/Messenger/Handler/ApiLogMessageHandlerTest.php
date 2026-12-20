@@ -55,6 +55,41 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         );
     }
 
+    /**
+     * @dataProvider unstorableParamsProvider
+     *
+     * @param array<array-key, mixed> $params
+     * @param array<array-key, mixed> $expectedParams
+     */
+    public function testParamsMongoWouldRefuseAreWrittenInAStorableForm(array $params, array $expectedParams): void
+    {
+        $apiLog = $this->createApiLog(datetime: new DateTimeImmutable());
+        $apiLog->params = $params;
+
+        $this->insertApiLogs($apiLog);
+
+        self::assertSame($expectedParams, $this->findApiLogDocuments()[0][ApiLog::FIELD_PARAMS]);
+    }
+
+    /**
+     * @return array<string, array{array<array-key, mixed>, array<array-key, mixed>}>
+     */
+    public static function unstorableParamsProvider(): array
+    {
+        $deepestParams = self::createNestedParams(ApiLog::PARAMS_MAX_DEPTH);
+        $tooDeepParams = self::createNestedParams(ApiLog::PARAMS_MAX_DEPTH + 1);
+
+        return [
+            'null byte in a key' => [["a\0" => 1], ["a\u{FFFD}" => 1]],
+            'null byte in a nested key next to the key without it' => [['filter' => ["\0" => 1, 'a' => 2, "a\0" => 3]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2, "a\u{FFFD}" => 3]]],
+            'empty key' => [['' => 1], ["\u{FFFD}" => 1]],
+            'nested empty key' => [['filter' => ['' => 1, 'a' => 2]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2]]],
+            'the last of two keys equal after the replacement' => [["a\0" => 1, "a\u{FFFD}" => 2], ["a\u{FFFD}" => 2]],
+            'deepest allowed nesting' => [$deepestParams, $deepestParams],
+            'too deep nesting' => [$tooDeepParams, [ApiLog::PARAMS_TRUNCATED_KEY => json_encode($tooDeepParams, JSON_THROW_ON_ERROR) |> strlen(...)]],
+        ];
+    }
+
     public function testOtherWriteErrorThanARepeatedMessageIsThrown(): void
     {
         $this->database->createCollection(self::VALIDATED_COLLECTION, [
@@ -82,5 +117,18 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         ));
 
         self::assertSame(1, $this->findApiLogDocuments()[0][self::UNKNOWN_FIELD]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function createNestedParams(int $levels): array
+    {
+        $params = [];
+        for ($level = 1; $level < $levels; ++$level) {
+            $params = ['child' => $params];
+        }
+
+        return $params;
     }
 }

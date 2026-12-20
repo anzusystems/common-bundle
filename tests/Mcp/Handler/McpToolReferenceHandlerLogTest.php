@@ -419,15 +419,4 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
         self::assertCount(1, $this->insertedDocuments);
         self::assertSame(ExampleSearchTool::NAME, $this->insertedDocuments[0][McpLogger::FIELD_TOOL]);
     }
-
-    private function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
-    {
-        $result = $handler->handle(
-            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
-        );
-        self::assertInstanceOf(CallToolResult::class, $result);
-
-        return $result;
-    }
 }

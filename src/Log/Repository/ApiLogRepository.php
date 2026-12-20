@@ -165,7 +165,10 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             ApiLog::FIELD_DATETIME => Query::gte($from),
             MongoHelper::FIELD_ID => Query::gte(MongoHelper::minObjectIdFor($from)),
         ]), [
-            'sort' => [MongoHelper::FIELD_ID => MongoHelper::SORT_DESC],
+            'sort' => [
+                ApiLog::FIELD_DATETIME => MongoHelper::SORT_DESC,
+                MongoHelper::FIELD_ID => MongoHelper::SORT_DESC,
+            ],
             'limit' => $limit,
             'maxTimeMS' => $this->queryMaxTimeMs,
             'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP,

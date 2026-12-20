@@ -28,13 +28,6 @@ final readonly class ApiLogFinder
     public const int LIMIT_DEFAULT = 20;
 
     private const string RETENTION_MODIFIER = '-%d days';
-    // Another person can cause the other events of a user: an admin who revokes a connection, or whoever sends its old token.
-    private const array USER_EVENTS = [
-        ApiLogEvent::ToolCall,
-        ApiLogEvent::Confirmation,
-        ApiLogEvent::RateLimited,
-        ApiLogEvent::AccessDenied,
-    ];
 
     public function __construct(
         private ApiLogRepository $apiLogRepository,
@@ -122,10 +115,10 @@ final readonly class ApiLogFinder
     private function resolveUserEvents(array $events): array
     {
         if (empty($events)) {
-            return self::USER_EVENTS;
+            return ApiLogEvent::USER_EVENTS;
         }
 
-        return array_filter($events, static fn (ApiLogEvent $event): bool => $event->in(self::USER_EVENTS)) |> array_values(...);
+        return array_filter($events, static fn (ApiLogEvent $event): bool => $event->in(ApiLogEvent::USER_EVENTS)) |> array_values(...);
     }
 
     private function resolveFrom(?DateTimeImmutable $from): DateTimeImmutable

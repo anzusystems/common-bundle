@@ -169,6 +169,17 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         );
     }
 
+    protected function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
+    {
+        $result = $handler->handle(
+            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
+            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
+        );
+        self::assertInstanceOf(CallToolResult::class, $result);
+
+        return $result;
+    }
+
     /**
      * @param array<string, mixed> $toolArguments
      * @param array<string, mixed>|null $inputResponses

@@ -11,7 +11,9 @@ use MongoDB\BSON\UTCDateTime;
 final class MongoHelper
 {
     public const string FIELD_ID = '_id';
+    public const int SORT_ASC = 1;
     public const int SORT_DESC = -1;
+    public const int NAMESPACE_EXISTS_ERROR_CODE = 48;
     public const array RAW_ARRAY_TYPE_MAP = [
         'root' => 'array',
         'document' => 'array',

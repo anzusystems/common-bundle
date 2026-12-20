@@ -19,4 +19,12 @@ enum ApiLogEvent: string implements EnumInterface
     case Connection = 'connection';
 
     public const ApiLogEvent Default = self::ToolCall;
+
+    // Another person can cause the other events of a user: an admin who revokes a connection, or whoever sends its old token.
+    public const array USER_EVENTS = [
+        self::ToolCall,
+        self::Confirmation,
+        self::RateLimited,
+        self::AccessDenied,
+    ];
 }

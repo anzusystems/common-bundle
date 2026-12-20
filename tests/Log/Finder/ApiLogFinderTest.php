@@ -171,13 +171,13 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             self::USER_TWO,
         );
         $byOperation = $this->finder->findCallsByUser(
-            $this->createFilter(query: ['operation' => self::TOOL_B], filterClass: ApiLogMyCallFilter::class),
+            $this->createFilter(query: ['operation' => self::TOOL_A], filterClass: ApiLogMyCallFilter::class),
             self::USER_TWO,
         );
 
         self::assertSame($this->resolveIds(['b']), $this->collectIds($all->getData()));
         self::assertSame($this->resolveIds(['b']), $this->collectIds($withUserInQuery->getData()));
-        self::assertSame($this->resolveIds(['b']), $this->collectIds($byOperation->getData()));
+        self::assertSame([], $this->collectIds($byOperation->getData()));
     }
 
     /**
@@ -209,10 +209,10 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     public static function userEventsProvider(): array
     {
         return [
-            'no events' => [[], ['toolCall', 'confirmation', 'rateLimited', 'accessDenied']],
-            'only events of others' => [['events' => 'connection,authFailure'], []],
+            'no events' => [[], [ApiLogEvent::ToolCall->value, ApiLogEvent::Confirmation->value, ApiLogEvent::RateLimited->value, ApiLogEvent::AccessDenied->value]],
+            'only events of others' => [['events' => ApiLogEvent::Connection->value . ',' . ApiLogEvent::AuthFailure->value], []],
             'only a connection' => [['events' => ApiLogEvent::Connection->value], []],
-            'a connection and a tool call' => [['events' => 'connection,toolCall'], [ApiLogEvent::ToolCall->value]],
+            'a connection and a tool call' => [['events' => ApiLogEvent::Connection->value . ',' . ApiLogEvent::ToolCall->value], [ApiLogEvent::ToolCall->value]],
             'an access denied' => [['events' => ApiLogEvent::AccessDenied->value], [ApiLogEvent::AccessDenied->value]],
         ];
     }
@@ -393,7 +393,8 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame([[self::IP_ONE, 1]], $this->toPairs($callGroup->ips));
 
         $rejectedGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: null);
-        self::assertSame($callGroup->credential?->getKey(), $rejectedGroup->credential?->getKey());
+        self::assertSame($connection->getKey(), $callGroup->credential?->getKey());
+        self::assertSame($connection->getKey(), $rejectedGroup->credential?->getKey());
         self::assertSame(1, $rejectedGroup->authFailures);
         self::assertSame([[], [], []], [$rejectedGroup->countries, $rejectedGroup->asns, $rejectedGroup->userAgents]);
         self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->ips));

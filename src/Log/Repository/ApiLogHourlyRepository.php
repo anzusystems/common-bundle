@@ -67,7 +67,7 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
         // Anyone can send a rejected token, so it does not tell where the connection is used; only its IPs stay as evidence.
         $originQueries = [
             ...$windowQueries,
-            ApiLog::FIELD_EVENT => Query::nin([ApiLogEvent::Connection->value, ApiLogEvent::AuthFailure->value]),
+            ApiLog::FIELD_EVENT => Query::in(array_column(ApiLogEvent::USER_EVENTS, 'value')),
         ];
         $countries = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_COUNTRY, limit: ApiLogHourlyGroup::COUNTRIES_MAX, maxTimeMs: $maxTimeMs);
         $asns = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_ASN, limit: ApiLogHourlyGroup::ASNS_MAX, maxTimeMs: $maxTimeMs);

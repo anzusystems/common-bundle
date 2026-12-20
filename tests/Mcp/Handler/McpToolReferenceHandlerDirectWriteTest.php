@@ -9,12 +9,10 @@ use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
-use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWritePreviewRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use Closure;
 use Doctrine\ORM\OptimisticLockException;
-use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\Result\CallToolResult;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
@@ -151,17 +149,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
         $result = $this->callDirectWriteTool($handler);
 
         $this->assertToolError(McpWriteRejectedException::createRecordChanged(DirectWriteExampleTool::NAME)->getMessage(), $result);
-    }
-
-    private function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
-    {
-        $result = $handler->handle(
-            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
-        );
-        self::assertInstanceOf(CallToolResult::class, $result);
-
-        return $result;
     }
 
     private function createDirectWriteHandler(

@@ -94,40 +94,40 @@ final readonly class ApiUsageHourlyFinder
     /**
      * @return Collection<int, ApiUsageUserStats>
      */
-    public function findUserRows(ApiUsageHourlyFilter $filter, ApiUsageHourlyFilter $previousFilter, int $limit): Collection
+    public function findUserStats(ApiUsageHourlyFilter $filter, ApiUsageHourlyFilter $previousFilter, int $limit): Collection
     {
-        $rows = $this->apiUsageHourlyRepository->findAllUserRowsByFilter(filter: $filter, limit: $limit);
+        $userStats = $this->apiUsageHourlyRepository->findAllUserStatsByFilter(filter: $filter, limit: $limit);
         /** @var list<int> $userIds */
-        $userIds = CollectionHelper::traversableToIds($rows, static fn (ApiUsageUserStats $row): int => $row->userId);
+        $userIds = CollectionHelper::traversableToIds($userStats, static fn (ApiUsageUserStats $stats): int => $stats->userId);
         $previousCalls = $this->apiUsageHourlyRepository->findCallsByUserIds(filter: $previousFilter, userIds: $userIds);
 
-        return $rows->map(
-            static fn (ApiUsageUserStats $row): ApiUsageUserStats => $row->withPreviousCalls($previousCalls[$row->userId] ?? 0),
+        return $userStats->map(
+            static fn (ApiUsageUserStats $stats): ApiUsageUserStats => $stats->withPreviousCalls($previousCalls[$stats->userId] ?? 0),
         );
     }
 
     /**
      * @return Collection<int, ApiUsageToolStats>
      */
-    public function findToolRows(ApiUsageHourlyFilter $filter, int $limit): Collection
+    public function findToolStats(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
-        return $this->apiUsageHourlyRepository->findAllToolRowsByFilter(filter: $filter, limit: $limit);
+        return $this->apiUsageHourlyRepository->findAllToolStatsByFilter(filter: $filter, limit: $limit);
     }
 
     /**
      * @return Collection<int, ApiUsageClientStats>
      */
-    public function findClientRows(ApiUsageHourlyFilter $filter, int $limit): Collection
+    public function findClientStats(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
-        return $this->apiUsageHourlyRepository->findAllClientRowsByFilter(filter: $filter, limit: $limit);
+        return $this->apiUsageHourlyRepository->findAllClientStatsByFilter(filter: $filter, limit: $limit);
     }
 
     /**
      * @return Collection<int, ApiUsageConnectionStats>
      */
-    public function findConnectionRows(ApiUsageHourlyFilter $filter): Collection
+    public function findConnectionStats(ApiUsageHourlyFilter $filter): Collection
     {
-        return $this->apiUsageHourlyRepository->findAllConnectionRowsByFilter($filter);
+        return $this->apiUsageHourlyRepository->findAllConnectionStatsByFilter($filter);
     }
 
     /**
@@ -169,16 +169,6 @@ final readonly class ApiUsageHourlyFinder
         }
 
         return $histories;
-    }
-
-    /**
-     * @param Collection<int, ApiLogCredential> $credentials
-     *
-     * @return array<string, DateTimeImmutable> keyed by ApiLogCredential::getKey()
-     */
-    public function findFirstHours(ApiLogChannel $channel, Collection $credentials): array
-    {
-        return $this->apiUsageHourlyRepository->findFirstHoursByCredentials(channel: $channel, credentials: $credentials);
     }
 
     /**

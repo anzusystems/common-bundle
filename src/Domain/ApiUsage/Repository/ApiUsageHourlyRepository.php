@@ -104,12 +104,10 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
 
     public function deleteAllByHourRange(DateTimeImmutable $from, DateTimeImmutable $until): int
     {
-        return (int) $this->getEntityManager()->createQueryBuilder()
-            ->delete($this->entityClass, self::ALIAS)
-            ->where($this->field(self::FIELD_HOUR) . ' >= :from')
-            ->andWhere($this->field(self::FIELD_HOUR) . ' < :until')
-            ->setParameter(key: 'from', value: $from, type: Types::DATETIME_IMMUTABLE)
-            ->setParameter(key: 'until', value: $until, type: Types::DATETIME_IMMUTABLE)
+        $queryBuilder = $this->getEntityManager()->createQueryBuilder()
+            ->delete($this->entityClass, self::ALIAS);
+
+        return (int) $this->addHourRange(queryBuilder: $queryBuilder, from: $from, until: $until)
             ->getQuery()
             ->execute();
     }
@@ -171,15 +169,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     public function findAllHourDigestsByHourRange(DateTimeImmutable $from, DateTimeImmutable $until): Collection
     {
         $counters = implode(' + ', array_map($this->field(...), AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS));
-        $results = $this->createQueryBuilder(self::ALIAS)
+        $results = $this->addHourRange(queryBuilder: $this->createQueryBuilder(self::ALIAS), from: $from, until: $until)
             ->select($this->field(self::FIELD_HOUR) . ' AS ' . self::RESULT_HOUR)
             ->addSelect(sprintf('COUNT(%s) AS %s', $this->field(self::FIELD_ID), self::RESULT_ROWS))
             ->addSelect(sprintf('SUM(%s) AS %s', $counters, self::RESULT_COUNTERS))
             ->addSelect(sprintf('MAX(%s) AS %s', $this->field(self::FIELD_LAST_SEEN_AT), self::RESULT_LAST_SEEN_AT))
-            ->where($this->field(self::FIELD_HOUR) . ' >= :from')
-            ->andWhere($this->field(self::FIELD_HOUR) . ' < :until')
-            ->setParameter(key: 'from', value: $from, type: Types::DATETIME_IMMUTABLE)
-            ->setParameter(key: 'until', value: $until, type: Types::DATETIME_IMMUTABLE)
             ->groupBy($this->field(self::FIELD_HOUR))
             ->getQuery()
             ->getArrayResult();
@@ -212,7 +206,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->setParameter('oauthCredentialType', McpAuthMethod::OAuth->value)
             ->setParameter('patCredentialType', McpAuthMethod::PersonalAccessToken->value);
         foreach (AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS as $field) {
-            $queryBuilder->addSelect(sprintf('SUM(%s) AS %s', $this->field($field), $field));
+            $queryBuilder->addSelect($this->createSumSelect($field, $field));
         }
         /** @var array<string, mixed> $totals */
         $totals = $queryBuilder->getQuery()->getSingleResult();
@@ -315,13 +309,13 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @return Collection<int, ApiUsageUserStats>
      */
-    public function findAllUserRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
+    public function findAllUserStatsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
         $results = $this->createFilteredQueryBuilder($filter)
             ->select($this->field(self::FIELD_SUBJECT_ID) . ' AS ' . self::RESULT_USER_ID)
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_WRITES), self::RESULT_WRITES))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_ERRORS), self::RESULT_ERRORS))
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_WRITES, self::RESULT_WRITES))
+            ->addSelect($this->createSumSelect(self::FIELD_ERRORS, self::RESULT_ERRORS))
             ->addSelect($this->createLastUsedAtSelect())
             ->andWhere($this->field(self::FIELD_SUBJECT_TYPE) . ' = :userSubjectType')
             ->setParameter('userSubjectType', ApiLogSubjectType::User->value)
@@ -358,7 +352,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         }
         $results = $this->createFilteredQueryBuilder($filter)
             ->select($this->field(self::FIELD_SUBJECT_ID) . ' AS ' . self::RESULT_USER_ID)
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
             ->andWhere($this->field(self::FIELD_SUBJECT_TYPE) . ' = :userSubjectType')
             ->andWhere($this->field(self::FIELD_SUBJECT_ID) . ' IN (:userIds)')
             ->setParameter('userSubjectType', ApiLogSubjectType::User->value)
@@ -377,13 +371,13 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @return Collection<int, ApiUsageToolStats>
      */
-    public function findAllToolRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
+    public function findAllToolStatsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
         $results = $this->createFilteredQueryBuilder($filter)
             ->select($this->field(self::FIELD_OPERATION) . ' AS ' . self::RESULT_OPERATION)
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_ERRORS), self::RESULT_ERRORS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_DURATION_MS_SUM), self::RESULT_DURATION_MS_SUM))
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_ERRORS, self::RESULT_ERRORS))
+            ->addSelect($this->createSumSelect(self::FIELD_DURATION_MS_SUM, self::RESULT_DURATION_MS_SUM))
             ->addSelect(sprintf('MAX(%s) AS %s', $this->field(self::FIELD_DURATION_MS_MAX), self::RESULT_DURATION_MS_MAX))
             ->andWhere($this->field(self::FIELD_OPERATION) . ' IS NOT NULL')
             ->groupBy($this->field(self::FIELD_OPERATION))
@@ -409,15 +403,15 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @return Collection<int, ApiUsageClientStats>
      */
-    public function findAllClientRowsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
+    public function findAllClientStatsByFilter(ApiUsageHourlyFilter $filter, int $limit): Collection
     {
         $results = $this->createFilteredQueryBuilder($filter)
             ->select($this->field(self::FIELD_CREDENTIAL_TYPE) . ' AS ' . self::RESULT_CREDENTIAL_TYPE)
             ->addSelect($this->field(self::FIELD_CREDENTIAL_NAME) . ' AS ' . self::RESULT_CREDENTIAL_NAME)
             ->addSelect(sprintf('COUNT(DISTINCT %s) AS %s', $this->field(self::FIELD_CREDENTIAL_ID), self::RESULT_CONNECTIONS))
             ->addSelect(sprintf('COUNT(DISTINCT %s) AS %s', $this->field(self::FIELD_SUBJECT_ID), self::RESULT_USERS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_ERRORS), self::RESULT_ERRORS))
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_ERRORS, self::RESULT_ERRORS))
             ->andWhere($this->field(self::FIELD_CREDENTIAL_TYPE) . ' IS NOT NULL')
             ->groupBy($this->field(self::FIELD_CREDENTIAL_TYPE))
             ->addGroupBy($this->field(self::FIELD_CREDENTIAL_NAME))
@@ -444,15 +438,15 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     /**
      * @return Collection<int, ApiUsageConnectionStats> with the countries of each connection
      */
-    public function findAllConnectionRowsByFilter(ApiUsageHourlyFilter $filter): Collection
+    public function findAllConnectionStatsByFilter(ApiUsageHourlyFilter $filter): Collection
     {
         $results = $this->createFilteredQueryBuilder($filter)
             ->select($this->field(self::FIELD_CREDENTIAL_TYPE) . ' AS ' . self::RESULT_CREDENTIAL_TYPE)
             ->addSelect($this->field(self::FIELD_CREDENTIAL_ID) . ' AS ' . self::RESULT_CREDENTIAL_ID)
             ->addSelect(sprintf('MAX(%s) AS %s', $this->field(self::FIELD_CREDENTIAL_NAME), self::RESULT_CREDENTIAL_NAME))
             ->addSelect(sprintf('MAX(%s) AS %s', $this->field(self::FIELD_SUBJECT_ID), self::RESULT_USER_ID))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_ERRORS), self::RESULT_ERRORS))
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_ERRORS, self::RESULT_ERRORS))
             ->addSelect($this->createLastUsedAtSelect())
             ->andWhere($this->field(self::FIELD_CREDENTIAL_TYPE) . ' IS NOT NULL')
             ->groupBy($this->field(self::FIELD_CREDENTIAL_TYPE))
@@ -513,16 +507,12 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         if ($credentials->isEmpty()) {
             return new ArrayCollection();
         }
-        $queryBuilder = $this->createChannelQueryBuilder($channel)
+        $queryBuilder = $this->addHourRange(queryBuilder: $this->createChannelQueryBuilder($channel), from: $from, until: $until)
             ->select($this->field(self::FIELD_CREDENTIAL_TYPE) . ' AS ' . self::RESULT_CREDENTIAL_TYPE)
             ->addSelect($this->field(self::FIELD_CREDENTIAL_ID) . ' AS ' . self::RESULT_CREDENTIAL_ID)
             ->addSelect($this->field(self::FIELD_HOUR) . ' AS ' . self::RESULT_HOUR)
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
-            ->addSelect(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_LIMITED), self::RESULT_LIMITED))
-            ->andWhere($this->field(self::FIELD_HOUR) . ' >= :from')
-            ->andWhere($this->field(self::FIELD_HOUR) . ' < :until')
-            ->setParameter(key: 'from', value: $from, type: Types::DATETIME_IMMUTABLE)
-            ->setParameter(key: 'until', value: $until, type: Types::DATETIME_IMMUTABLE)
+            ->addSelect($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
+            ->addSelect($this->createSumSelect(self::FIELD_LIMITED, self::RESULT_LIMITED))
             ->groupBy($this->field(self::FIELD_CREDENTIAL_TYPE))
             ->addGroupBy($this->field(self::FIELD_CREDENTIAL_ID))
             ->addGroupBy($this->field(self::FIELD_HOUR))
@@ -565,39 +555,6 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         ));
 
         return $hoursByCredential;
-    }
-
-    /**
-     * @param Collection<int, ApiLogCredential> $credentials
-     *
-     * @return array<string, DateTimeImmutable>
-     */
-    public function findFirstHoursByCredentials(ApiLogChannel $channel, Collection $credentials): array
-    {
-        if ($credentials->isEmpty()) {
-            return [];
-        }
-        $queryBuilder = $this->createChannelQueryBuilder($channel)
-            ->select($this->field(self::FIELD_CREDENTIAL_TYPE) . ' AS ' . self::RESULT_CREDENTIAL_TYPE)
-            ->addSelect($this->field(self::FIELD_CREDENTIAL_ID) . ' AS ' . self::RESULT_CREDENTIAL_ID)
-            ->addSelect(sprintf('MIN(%s) AS %s', $this->field(self::FIELD_HOUR), self::RESULT_HOUR))
-            ->groupBy($this->field(self::FIELD_CREDENTIAL_TYPE))
-            ->addGroupBy($this->field(self::FIELD_CREDENTIAL_ID));
-        $queryBuilder->andWhere($this->addCredentialTypeCondition(
-            queryBuilder: $queryBuilder,
-            valueField: self::FIELD_CREDENTIAL_ID,
-            valuesByType: $this->groupCredentialIdsByType($credentials),
-        ));
-        $firstHours = [];
-        foreach ($queryBuilder->getQuery()->getArrayResult() as $result) {
-            $key = ApiLogCredential::createKey(
-                type: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
-                id: (int) $result[self::RESULT_CREDENTIAL_ID],
-            );
-            $firstHours[$key] = $this->createDatetime($result[self::RESULT_HOUR]);
-        }
-
-        return $firstHours;
     }
 
     /**
@@ -756,13 +713,22 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->setParameter('channel', $channel->value);
     }
 
-    private function createFilteredQueryBuilder(ApiUsageHourlyFilter $filter): QueryBuilder
+    private function addHourRange(QueryBuilder $queryBuilder, DateTimeImmutable $from, DateTimeImmutable $until): QueryBuilder
     {
-        $queryBuilder = $this->createChannelQueryBuilder($filter->channel)
+        return $queryBuilder
             ->andWhere($this->field(self::FIELD_HOUR) . ' >= :from')
             ->andWhere($this->field(self::FIELD_HOUR) . ' < :until')
-            ->setParameter(key: 'from', value: $filter->from, type: Types::DATETIME_IMMUTABLE)
-            ->setParameter(key: 'until', value: $filter->until, type: Types::DATETIME_IMMUTABLE);
+            ->setParameter(key: 'from', value: $from, type: Types::DATETIME_IMMUTABLE)
+            ->setParameter(key: 'until', value: $until, type: Types::DATETIME_IMMUTABLE);
+    }
+
+    private function createFilteredQueryBuilder(ApiUsageHourlyFilter $filter): QueryBuilder
+    {
+        $queryBuilder = $this->addHourRange(
+            queryBuilder: $this->createChannelQueryBuilder($filter->channel),
+            from: $filter->from,
+            until: $filter->until,
+        );
         if (is_int($filter->userId)) {
             $queryBuilder
                 ->andWhere($this->field(self::FIELD_SUBJECT_TYPE) . ' = :filterSubjectType')
@@ -792,7 +758,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private function createSeriesQueryBuilder(ApiUsageHourlyFilter $filter): QueryBuilder
     {
         return $this->createFilteredQueryBuilder($filter)
-            ->select(sprintf('SUM(%s) AS %s', $this->field(self::FIELD_CALLS), self::RESULT_CALLS))
+            ->select($this->createSumSelect(self::FIELD_CALLS, self::RESULT_CALLS))
             ->andWhere($this->field(self::FIELD_CREDENTIAL_TYPE) . ' IS NOT NULL')
             ->andWhere($this->field(self::FIELD_CALLS) . ' > 0');
     }
@@ -918,6 +884,11 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             static fn (array $ids): array => array_unique($ids) |> array_values(...),
             $idsByType,
         );
+    }
+
+    private function createSumSelect(string $field, string $result): string
+    {
+        return sprintf('SUM(%s) AS %s', $this->field($field), $result);
     }
 
     private function createActiveConnectionsSelect(string $parameter, string $result): string

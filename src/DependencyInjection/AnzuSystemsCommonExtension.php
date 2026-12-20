@@ -599,8 +599,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
 
     private function loadApiLog(ContainerBuilder $container): void
     {
-        $apiLog = $this->processedConfig['api_log'];
-        $mongo = $this->resolveMongoFromJournal($apiLog['mongo']);
+        $mongo = $this->resolveMongoFromJournal($this->processedConfig['api_log']['mongo']);
 
         $clientDefinition = new Definition(MongoDB\Client::class);
         $clientDefinition->setArgument('$uri', $mongo['uri']);
@@ -621,13 +620,13 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $collectionDefinition = new Definition(MongoDB\Collection::class);
         $collectionDefinition->setFactory([new Reference('anzu_mongo_api_log_client'), 'selectCollection']);
         $collectionDefinition->setArgument('$databaseName', $mongo['database']);
-        $collectionDefinition->setArgument('$collectionName', $apiLog['collection']);
+        $collectionDefinition->setArgument('$collectionName', $mongo['collection']);
         $container->setDefinition('anzu_mongo_api_log_collection', $collectionDefinition);
         $container->registerAliasForArgument(id: 'anzu_mongo_api_log_collection', type: MongoDB\Collection::class, name: '$apiLogCollection');
 
         $container
             ->getDefinition(CreateApiLogCollectionCommand::class)
-            ->replaceArgument('$apiLogCollectionName', $apiLog['collection']);
+            ->replaceArgument('$apiLogCollectionName', $mongo['collection']);
     }
 
     private function loadApiLogRecordLimiter(ContainerBuilder $container): void
