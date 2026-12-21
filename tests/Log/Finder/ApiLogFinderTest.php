@@ -333,7 +333,6 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame(1, $toolGroup->errors);
         self::assertSame(1, $toolGroup->denied);
         self::assertSame(1, $toolGroup->limited);
-        self::assertSame(0, $toolGroup->authFailures);
         self::assertSame(45, $toolGroup->durationMsSum);
         self::assertSame(30, $toolGroup->durationMsMax);
         self::assertSame(150, $toolGroup->responseBytesSum);
@@ -350,7 +349,6 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame([[], [], [], []], [$connectionGroup->countries, $connectionGroup->asns, $connectionGroup->userAgents, $connectionGroup->ips]);
 
         $authFailureGroup = $this->findGroup(groups: $groups, hour: $hour, userId: null, operation: null);
-        self::assertSame(3, $authFailureGroup->authFailures);
         self::assertSame([[self::UNKNOWN_TOKEN, 2], [self::MISSING_TOKEN, 1]], $this->toPairs($authFailureGroup->failureReasons));
         self::assertSame([[], []], [$authFailureGroup->countries, $authFailureGroup->userAgents]);
         self::assertSame([[self::IP_THREE, 3]], $this->toPairs($authFailureGroup->ips));
@@ -395,7 +393,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $rejectedGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: null);
         self::assertSame($connection->getKey(), $callGroup->credential?->getKey());
         self::assertSame($connection->getKey(), $rejectedGroup->credential?->getKey());
-        self::assertSame(1, $rejectedGroup->authFailures);
+        self::assertSame([[self::REVOKED_TOKEN, 1]], $this->toPairs($rejectedGroup->failureReasons));
         self::assertSame([[], [], []], [$rejectedGroup->countries, $rejectedGroup->asns, $rejectedGroup->userAgents]);
         self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->ips));
     }

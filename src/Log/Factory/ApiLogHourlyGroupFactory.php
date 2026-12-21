@@ -37,7 +37,6 @@ final readonly class ApiLogHourlyGroupFactory
     public const string RESULT_ERRORS = 'errors';
     public const string RESULT_DENIED = 'denied';
     public const string RESULT_LIMITED = 'limited';
-    public const string RESULT_AUTH_FAILURES = 'authFailures';
     public const string RESULT_DURATION_MS_SUM = 'durationMsSum';
     public const string RESULT_DURATION_MS_MAX = 'durationMsMax';
     public const string RESULT_RESPONSE_BYTES_SUM = 'responseBytesSum';
@@ -80,7 +79,6 @@ final readonly class ApiLogHourlyGroupFactory
             errors: (int) $group[self::RESULT_ERRORS],
             denied: (int) $group[self::RESULT_DENIED],
             limited: (int) $group[self::RESULT_LIMITED],
-            authFailures: (int) $group[self::RESULT_AUTH_FAILURES],
             durationMsSum: (int) $group[self::RESULT_DURATION_MS_SUM],
             durationMsMax: (int) $group[self::RESULT_DURATION_MS_MAX],
             responseBytesSum: (int) $group[self::RESULT_RESPONSE_BYTES_SUM],
