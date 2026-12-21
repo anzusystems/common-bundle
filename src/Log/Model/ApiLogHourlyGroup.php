@@ -20,6 +20,7 @@ final readonly class ApiLogHourlyGroup
      * @param list<ApiLogValueCount> $failureReasons
      * @param list<string> $contextIds
      * @param list<ApiLogValueCount> $ips
+     * @param list<ApiLogValueCount> $failureIps the IPs of the authFailure records
      * @param list<ApiLogValueCount> $countries
      * @param list<ApiLogValueCount> $asns
      * @param list<ApiLogValueCount> $userAgents
@@ -46,6 +47,7 @@ final readonly class ApiLogHourlyGroup
         public array $contextIds,
         public int $distinctIps,
         public array $ips,
+        public array $failureIps,
         public array $countries,
         public array $asns,
         public array $userAgents,

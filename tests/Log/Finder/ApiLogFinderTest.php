@@ -389,6 +389,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame([[self::ASN, 1]], $this->toPairs($callGroup->asns));
         self::assertSame([[self::USER_AGENT_CURL, 1]], $this->toPairs($callGroup->userAgents));
         self::assertSame([[self::IP_ONE, 1]], $this->toPairs($callGroup->ips));
+        self::assertSame([], $callGroup->failureIps);
 
         $rejectedGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: null);
         self::assertSame($connection->getKey(), $callGroup->credential?->getKey());
@@ -396,6 +397,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame([[self::REVOKED_TOKEN, 1]], $this->toPairs($rejectedGroup->failureReasons));
         self::assertSame([[], [], []], [$rejectedGroup->countries, $rejectedGroup->asns, $rejectedGroup->userAgents]);
         self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->ips));
+        self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->failureIps));
     }
 
     private function createRecentHour(): DateTimeImmutable

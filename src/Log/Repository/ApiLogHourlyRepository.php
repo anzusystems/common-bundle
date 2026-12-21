@@ -58,8 +58,9 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
         if (empty($groups)) {
             return new ArrayCollection();
         }
+        $authFailureQueries = [...$windowQueries, ApiLog::FIELD_EVENT => Query::eq(ApiLogEvent::AuthFailure->value)];
         $failureReasons = $this->findHourlyValueCounts(
-            query: Query::query(...$windowQueries, ...[ApiLog::FIELD_EVENT => Query::eq(ApiLogEvent::AuthFailure->value)]),
+            query: Query::query(...$authFailureQueries),
             field: ApiLog::FIELD_FAILURE_REASON,
             limit: ApiLogHourlyGroup::FAILURE_REASONS_MAX,
             maxTimeMs: $maxTimeMs,
@@ -81,9 +82,15 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
             limit: ApiLogHourlyGroup::IPS_MAX,
             maxTimeMs: $maxTimeMs,
         );
+        $failureIps = $this->findHourlyValueCounts(
+            query: Query::query(...$authFailureQueries, ...[ApiLog::FIELD_IP => Query::ne(null)]),
+            field: ApiLog::FIELD_IP,
+            limit: ApiLogHourlyGroup::IPS_MAX,
+            maxTimeMs: $maxTimeMs,
+        );
 
         return new ArrayCollection(array_map(
-            function (array $group) use ($failureReasons, $countries, $asns, $userAgents, $ips): ApiLogHourlyGroup {
+            function (array $group) use ($failureReasons, $countries, $asns, $userAgents, $ips, $failureIps): ApiLogHourlyGroup {
                 $groupKey = $this->createGroupKey($group[MongoHelper::FIELD_ID]);
                 $ipCounts = $ips[$groupKey] ?? null;
 
@@ -95,6 +102,7 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
                     userAgents: $this->createValueCounts($userAgents[$groupKey][self::RESULT_VALUES] ?? []),
                     ips: $this->createValueCounts($ipCounts[self::RESULT_VALUES] ?? []),
                     distinctIps: (int) ($ipCounts[self::RESULT_DISTINCT] ?? 0),
+                    failureIps: $this->createValueCounts($failureIps[$groupKey][self::RESULT_VALUES] ?? []),
                 );
             },
             $groups,
