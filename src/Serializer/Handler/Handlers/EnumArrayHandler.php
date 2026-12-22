@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Serializer\Handler\Handlers;
 
 use AnzuSystems\CommonBundle\Exception\ValidationException;
-use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\Contracts\Model\Enum\EnumInterface;
 use AnzuSystems\SerializerBundle\Context\SerializationContext;
 use AnzuSystems\SerializerBundle\Exception\DeserializationException;
@@ -19,8 +18,6 @@ use ValueError;
 
 final class EnumArrayHandler extends AbstractHandler
 {
-    private const string QUERY_SEPARATOR = ',';
-
     /**
      * @return list<int|string>|null
      */
@@ -44,15 +41,15 @@ final class EnumArrayHandler extends AbstractHandler
      */
     public function deserialize(mixed $value, Metadata $metadata): array
     {
-        $items = match (true) {
-            null === $value => [],
-            is_string($value) => $this->splitQueryValue($value),
-            is_array($value) => $value,
-            default => throw new DeserializationException(ValidationException::ERROR_FIELD_INVALID),
-        };
+        if (null === $value) {
+            return [];
+        }
+        if (false === is_array($value)) {
+            throw new DeserializationException(ValidationException::ERROR_FIELD_INVALID);
+        }
         $enumClass = $this->getEnumClass($metadata);
         $enums = [];
-        foreach ($items as $item) {
+        foreach ($value as $item) {
             try {
                 $enums[] = $enumClass::from($item);
             } catch (TypeError|ValueError) {
@@ -91,17 +88,5 @@ final class EnumArrayHandler extends AbstractHandler
         }
 
         return $enumClass;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function splitQueryValue(string $value): array
-    {
-        if (StringHelper::isEmpty($value)) {
-            return [];
-        }
-
-        return explode(self::QUERY_SEPARATOR, $value);
     }
 }

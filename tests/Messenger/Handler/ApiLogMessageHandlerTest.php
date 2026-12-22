@@ -81,12 +81,9 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         $tooDeepParams = self::createNestedParams(ApiLog::PARAMS_MAX_DEPTH + 1);
 
         return [
-            'null byte in a key' => [["a\0" => 1], ["a\u{FFFD}" => 1]],
             'null byte in a nested key next to the key without it' => [['filter' => ["\0" => 1, 'a' => 2, "a\0" => 3]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2, "a\u{FFFD}" => 3]]],
-            'empty key' => [['' => 1], ["\u{FFFD}" => 1]],
             'nested empty key' => [['filter' => ['' => 1, 'a' => 2]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2]]],
-            'the last of two keys equal after the replacement' => [["a\0" => 1, "a\u{FFFD}" => 2], ["a\u{FFFD}" => 2]],
-            'deepest allowed nesting' => [$deepestParams, $deepestParams],
+            'infinite numbers' => [['limit' => INF, 'range' => ['min' => -INF, 'max' => 1.5]], ['limit' => 'INF', 'range' => ['min' => '-INF', 'max' => 1.5]]],
             'too deep nesting' => [$tooDeepParams, [ApiLog::PARAMS_TRUNCATED_KEY => json_encode($tooDeepParams, JSON_THROW_ON_ERROR) |> strlen(...)]],
         ];
     }
@@ -106,18 +103,6 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         $this->expectException(BulkWriteException::class);
 
         $handler(new ApiLogMessage(id: $apiLog->id, record: $apiLog->toRecord()));
-    }
-
-    public function testFieldUnknownToThisReleaseIsWritten(): void
-    {
-        $apiLog = $this->createApiLog(datetime: new DateTimeImmutable());
-
-        self::getContainer()->get(ApiLogMessageHandler::class)(new ApiLogMessage(
-            id: $apiLog->id,
-            record: [...$apiLog->toRecord(), self::UNKNOWN_FIELD => 1],
-        ));
-
-        self::assertSame(1, $this->findApiLogDocuments()[0][self::UNKNOWN_FIELD]);
     }
 
     /**

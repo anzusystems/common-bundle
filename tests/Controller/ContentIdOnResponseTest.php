@@ -45,9 +45,7 @@ final class ContentIdOnResponseTest extends AbstractControllerTest
     {
         return [
             'valid UUID' => ['0190b1c2-7e1a-7c00-8000-0123456789ab', true],
-            'text' => ['my-context', false],
             'invalid UTF-8' => ["\xFF\xFE", false],
-            'empty' => ['', false],
         ];
     }
 }

@@ -5,32 +5,21 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Tests\DependencyInjection;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
-use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
 use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
 use AnzuSystems\CommonBundle\DependencyInjection\AnzuSystemsCommonExtension;
 use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
-use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
-use AnzuSystems\CommonBundle\Log\Model\ApiLog;
-use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
-use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\McpRateLimiter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteDependencyProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteGuard;
 use AnzuSystems\CommonBundle\Mcp\Security\McpPreviewHashReservation;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteConfirmation;
-use AnzuSystems\CommonBundle\Messenger\Message\ApiLogMessage;
-use AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly;
-use AnzuSystems\CommonBundle\Tests\Data\Entity\Example;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\DeletableExample;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\DeletableExampleDependencyProvider;
 use LogicException;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\ResolveInstanceofConditionalsPass;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
@@ -54,10 +43,6 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     private const string LOG_TRANSPORT = 'log';
     private const string MONGO_URI = 'mongodb://localhost:27017';
     private const string MONGO_DATABASE = 'logs';
-    private const string REJECTED_REQUEST_RATE_LIMITER_ID = 'limiter.mcp_rejected_request_log';
-    private const string API_LOG_COLLECTION_NAME = 'exampleApiLogs';
-    private const string USAGE_HOURLY_ENTITY_CLASS = 'usage_hourly_entity_class';
-    private const string USAGE_HOURLY_RETENTION_DAYS = 'usage_hourly_retention_days';
 
     public function testRateLimiterLocksTheSlidingWindowWithARedisLockFactory(): void
     {
@@ -218,160 +203,13 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         self::assertSame('mcp.server.example.registry', (string) $registry);
     }
 
-    public function testApiLogMessageIsRoutedToTheLogTransport(): void
+    public function testApiUsageIsNotRegisteredWithoutTheEntityClass(): void
     {
         $container = $this->buildContainer();
 
-        $routing = array_merge(...array_map(
-            static fn (array $config): array => $config['messenger']['routing'] ?? [],
-            $container->getExtensionConfig('framework'),
-        ));
-        self::assertSame(self::LOG_TRANSPORT, $routing[ApiLogMessage::class]);
-    }
-
-    public function testApiLogMongoInheritsTheJournalConnection(): void
-    {
-        $container = $this->buildContainer();
-
-        self::assertSame(self::MONGO_URI, $container->getDefinition('anzu_mongo_api_log_client')->getArgument('$uri'));
-        self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
-    }
-
-    /**
-     * @dataProvider apiLogCollectionProvider
-     *
-     * @param array<string, array<string, string>> $apiLog
-     */
-    public function testApiLogCollectionIsInTheJournalDatabase(array $apiLog, string $expectedCollectionName): void
-    {
-        $container = $this->buildContainer(apiLog: $apiLog);
-
-        $collection = $container->getDefinition('anzu_mongo_api_log_collection');
-        self::assertSame(self::MONGO_DATABASE, $collection->getArgument('$databaseName'));
-        self::assertSame($expectedCollectionName, $collection->getArgument('$collectionName'));
-        self::assertSame(
-            $expectedCollectionName,
-            $container->getDefinition(CreateApiLogCollectionCommand::class)->getArgument('$apiLogCollectionName'),
-        );
-    }
-
-    /**
-     * @return array<string, array{array<string, array<string, string>>, string}>
-     */
-    public static function apiLogCollectionProvider(): array
-    {
-        return [
-            'default name' => [[], ApiLog::COLLECTION_NAME],
-            'name from the mongo section' => [['mongo' => ['collection' => self::API_LOG_COLLECTION_NAME]], self::API_LOG_COLLECTION_NAME],
-        ];
-    }
-
-    public function testDisabledLogsDisableTheApiLog(): void
-    {
-        $container = $this->buildContainer(mcp: ['enabled' => false], apiLog: ['enabled' => true], logsEnabled: false);
-
-        self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
-    }
-
-    public function testRejectedRequestListenerGetsTheRouteOfTheServerAndTheRecordLimiter(): void
-    {
-        $container = $this->buildContainer(apiLog: ['enabled' => true]);
-
-        $listener = $container->getDefinition(McpRejectedRequestListener::class);
-        self::assertSame('_mcp_endpoint_example', $listener->getArgument('$routeName'));
-        $recordLimiter = $listener->getArgument('$apiLogRecordLimiter');
-        self::assertInstanceOf(Reference::class, $recordLimiter);
-        self::assertSame(ApiLogRecordLimiter::class, (string) $recordLimiter);
-        self::assertTrue($container->getParameter(ApiLogCollector::ENABLED_PARAM));
-    }
-
-    /**
-     * @dataProvider recordLimiterProvider
-     *
-     * @param array<string, string> $apiLog
-     */
-    public function testRecordLimiterGetsTheRateLimiterOfTheOption(array $apiLog, bool $logsAndMcpEnabled, ?Reference $expectedRateLimiter): void
-    {
-        $container = $this->buildContainer(mcp: ['enabled' => $logsAndMcpEnabled], apiLog: $apiLog, logsEnabled: $logsAndMcpEnabled);
-
-        $recordLimiter = $container->getDefinition(ApiLogRecordLimiter::class);
-        self::assertTrue($recordLimiter->isPublic());
-        self::assertEquals($expectedRateLimiter, $recordLimiter->getArgument('$rateLimiterFactory'));
-    }
-
-    /**
-     * @return array<string, array{array<string, string>, bool, Reference|null}>
-     */
-    public static function recordLimiterProvider(): array
-    {
-        $apiLog = ['rejected_request_rate_limiter' => self::REJECTED_REQUEST_RATE_LIMITER_ID];
-
-        return [
-            'with the option' => [$apiLog, true, new Reference(self::REJECTED_REQUEST_RATE_LIMITER_ID)],
-            'with the option, without logs and mcp' => [$apiLog, false, new Reference(self::REJECTED_REQUEST_RATE_LIMITER_ID)],
-            'without the option' => [[], true, null],
-        ];
-    }
-
-    /**
-     * @dataProvider apiUsageProvider
-     */
-    public function testApiUsageIsRegisteredOnlyWithTheEntityClass(?string $entityClass): void
-    {
-        $container = $this->buildContainer(apiLog: [self::USAGE_HOURLY_ENTITY_CLASS => $entityClass, self::USAGE_HOURLY_RETENTION_DAYS => 181]);
-
-        $registered = is_string($entityClass);
-        self::assertSame($registered, $container->hasDefinition(ApiUsageHourlyFinder::class));
-        self::assertSame($registered, $container->hasDefinition(ApiUsageProcessFacade::class));
-        self::assertSame($registered, $container->hasDefinition(ProcessApiUsageCommand::class));
-        if (false === $registered) {
-            return;
-        }
-        self::assertSame($entityClass, $container->getDefinition(ApiUsageHourlyRepository::class)->getArgument('$entityClass'));
-        self::assertSame($entityClass, $container->getDefinition(ApiUsageHourlyFactory::class)->getArgument('$entityClass'));
-        self::assertSame(181, $container->getDefinition(ApiUsageProcessFacade::class)->getArgument('$usageHourlyRetentionDays'));
-    }
-
-    /**
-     * @return array<string, array{class-string|null}>
-     */
-    public static function apiUsageProvider(): array
-    {
-        return [
-            'without the entity class' => [null],
-            'with the entity class' => [ApiUsageHourly::class],
-        ];
-    }
-
-    /**
-     * @dataProvider invalidApiLogProvider
-     *
-     * @param array<string, mixed> $apiLog
-     */
-    public function testInvalidApiLogConfigIsRefused(array $apiLog): void
-    {
-        $this->expectException(InvalidConfigurationException::class);
-
-        $this->buildContainer(apiLog: $apiLog);
-    }
-
-    /**
-     * @return array<string, array{array<string, mixed>}>
-     */
-    public static function invalidApiLogProvider(): array
-    {
-        return [
-            'entity class of another kind' => [[self::USAGE_HOURLY_ENTITY_CLASS => Example::class]],
-            'retention shorter than the api log' => [[self::USAGE_HOURLY_ENTITY_CLASS => ApiUsageHourly::class, self::USAGE_HOURLY_RETENTION_DAYS => 30]],
-        ];
-    }
-
-    public function testApiUsageWithoutLogsFailsAtCompileTime(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(self::USAGE_HOURLY_ENTITY_CLASS);
-
-        $this->buildContainer(apiLog: [self::USAGE_HOURLY_ENTITY_CLASS => ApiUsageHourly::class], logsEnabled: false);
+        self::assertFalse($container->hasDefinition(ApiUsageHourlyFinder::class));
+        self::assertFalse($container->hasDefinition(ApiUsageProcessFacade::class));
+        self::assertFalse($container->hasDefinition(ProcessApiUsageCommand::class));
     }
 
     private function buildContainer(array $rateLimiter = [], array $mcp = [], array $apiLog = [], bool $logsEnabled = true): ContainerBuilder

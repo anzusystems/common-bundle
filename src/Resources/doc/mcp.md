@@ -384,8 +384,8 @@ enabled `mcp` section without `log_tools_permission` fails at compile time.
 
 * `tools/call` of a tool the current user may not use returns a tool error result (`isError: true` with
   `{"error": "Access denied — …"}`) from `McpToolReferenceHandler` before the tool runs, and the denied call is
-  written to the `mcpLogs` collection with the error (so every tool is declared by `#[AsMcpTool]`, as the bundle tools
-  are).
+  written to the `mcpLogs` collection, with `api_log.enabled: true` to `apiLogs`, with the error (so every tool is
+  declared by `#[AsMcpTool]`, as the bundle tools are).
 * `tools/list` returns only the tools the current user may call — the filter runs after registry pagination, so a
   page may come back with fewer tools (even none) while `nextCursor` is still set; clients follow the cursor as usual.
 
@@ -536,8 +536,8 @@ needs a preview, so the user sees what it saves. The bundle cannot check that a 
 stays visible in the attribute for a review.
 
 It stays a write tool: a token gets it only by name, read-only mode refuses it, it counts as the one write of an HTTP
-request, a successful call reaches the audit log and every call has a row in `mcpLogs`. Its input is a plain request
-without `previewHash`.
+request, a successful call reaches the audit log and every call has a row in `mcpLogs`, with `api_log.enabled: true` in
+`apiLogs`. Its input is a plain request without `previewHash`.
 
 Nothing slows it down but its limit, so it must name a `rateLimiter`. The limit takes one token before the tool runs, also
 when the tool then refuses the call, because without a preview the handler cannot know whether the call changes
@@ -1033,6 +1033,8 @@ narrows the scan. Assumptions behind the bounds:
   `MongoHelper::ID_LOWER_BOUND_SLACK` before the window. It has no margin above. With `api_log.enabled: true`,
   `get_logs_by_context` reads the tool calls from `apiLogs` instead of `mcpLogs`, in the same output shape. They are
   sorted by `datetime`, because an `_id` has no order within one second.
+  The tool reads only the collection the switch selects: after `api_log.enabled` changes, an empty `mcpToolCalls` does
+  not mean that there was no call before the change.
 
 ## Existing ids
 

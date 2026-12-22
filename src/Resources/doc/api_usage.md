@@ -37,7 +37,7 @@ values: a connection may be created in a console command or in a browser, not by
 send a rejected token.
 
 A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row
-(`AbstractApiUsageHourly::hasCounts()`). An hour changed when its number of rows, the newest `lastSeenAt` or the sum of
+(`AbstractApiUsageHourly::hasCounts()`). For a run without options and for `--yesterday` an hour changed when its number of rows, the newest `lastSeenAt` or the sum of
 the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCounters()`) differs from the stored rows.
 
 `ApiLogFinder::findAuthFailureIpGroups()` leaves out `missingToken` like `authFailures`, unless `failureReasons` of the
@@ -99,8 +99,9 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
   the start of the UTC day `today − usage_hourly_retention_days`; without that option it deletes nothing.
 * `--from` and `--to`: whole UTC days, both included, from the first day that the API log still holds whole
   (`ApiLog::RETENTION_DAYS - 1`, 30 days back) to today. The day before it is already partly deleted, and its recompute
-  would drop the hours without records from the summary. Use it to fill the summary after `api_log.enabled` was turned
-  on. It does not delete and does not call the detector. `ApiUsageProcessFacade::processDays()` checks the range and
+  would drop the hours without records from the summary. Every hour of the range is replaced, also one whose counters did
+  not change. Use it to fill the summary after `api_log.enabled` was turned on, or to repair stored values such as the
+  names of the connections. It does not delete the expired rows and does not call the detector. `ApiUsageProcessFacade::processDays()` checks the range and
   throws `InvalidApiUsageRangeException` before it changes anything.
 * `--yesterday` together with `--from` or `--to`, only one of `--from` and `--to`, a day that is not `YYYY-MM-DD`, `--to`
   before `--from` or after today, or `--from` older than 30 days is `INVALID`.

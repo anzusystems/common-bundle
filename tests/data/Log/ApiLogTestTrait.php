@@ -91,7 +91,7 @@ trait ApiLogTestTrait
     private function findApiLogDocuments(): array
     {
         return $this->getApiLogCollection()
-            ->find([], ['sort' => [ApiLog::FIELD_ID => 1], 'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP])
+            ->find([], ['sort' => [ApiLog::FIELD_ID => MongoHelper::SORT_ASC], 'typeMap' => MongoHelper::RAW_ARRAY_TYPE_MAP])
             ->toArray();
     }
 }

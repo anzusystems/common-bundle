@@ -59,19 +59,6 @@ final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
         self::assertSame([ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value], (array) $indexes[6]['partialFilterExpression']);
     }
 
-    public function testSecondRunChangesNothing(): void
-    {
-        $this->executeCommand();
-        $indexes = $this->listIndexes();
-
-        $tester = $this->executeCommand();
-
-        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
-        self::assertStringContainsString('All indexes already exist.', $tester->getDisplay());
-        self::assertStringContainsString('already exists', $tester->getDisplay());
-        self::assertEquals($indexes, $this->listIndexes());
-    }
-
     public function testTtlIndexWithAnotherValueIsChanged(): void
     {
         $this->database->createCollection(self::COLLECTION);

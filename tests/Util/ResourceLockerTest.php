@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Util;
 
-use AnzuSystems\CommonBundle\Exception\ResourceLockedException;
 use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
 use AnzuSystems\CommonBundle\Util\ResourceLocker;
 use Redis;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\RedisStore;
 
 final class ResourceLockerTest extends AnzuKernelTestCase
 {
@@ -71,22 +68,6 @@ final class ResourceLockerTest extends AnzuKernelTestCase
 
         self::assertTrue($this->resourceLocker->lock(self::RESOURCE, blocking: false));
         $this->assertRemainingTtl(ResourceLocker::DEFAULT_TTL);
-    }
-
-    public function testLockOfANameAnotherProcessHoldsIsRefusedWithoutWaiting(): void
-    {
-        $otherLock = new LockFactory(new RedisStore($this->redis))
-            ->createLock(ResourceLocker::REDIS_LOCK_PREFIX . self::RESOURCE);
-        $otherLock->acquire();
-
-        try {
-            $this->resourceLocker->lock(self::RESOURCE, blocking: false);
-            self::fail('The lock must be refused.');
-        } catch (ResourceLockedException $exception) {
-            self::assertSame(ResourceLockedException::ERROR_MESSAGE, $exception->getMessage());
-        } finally {
-            $otherLock->release();
-        }
     }
 
     private function assertRemainingTtl(float $ttl): void

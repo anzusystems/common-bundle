@@ -98,12 +98,6 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->alias(ApiUsageAnomalyDetectorInterface::class, RecordingApiUsageAnomalyDetector::class);
 
-    $services->set(ApiUsageProcessFacade::class . '.withoutAnomalyDetector')
-        ->parent(ApiUsageProcessFacade::class)
-        ->arg('$anomalyDetector', null)
-        ->public()
-    ;
-
     $services->set(ApiUsageProcessFacade::class . '.withoutRetention')
         ->parent(ApiUsageProcessFacade::class)
         ->arg('$usageHourlyRetentionDays', null)

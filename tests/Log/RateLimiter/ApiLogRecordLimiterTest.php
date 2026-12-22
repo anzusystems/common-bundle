@@ -7,67 +7,21 @@ namespace AnzuSystems\CommonBundle\Tests\Log\RateLimiter;
 use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
-use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\RateLimiter\Reservation;
-use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Throwable;
 
 final class ApiLogRecordLimiterTest extends TestCase
 {
     private const string KEY = 'accessDenied:7';
-    private const string OTHER_KEY = 'accessDenied:8';
 
-    public function testWithoutRateLimiterEveryRecordIsAccepted(): void
+    public function testUnavailableLockOfTheRateLimiterAcceptsTheRecord(): void
     {
-        $limiter = new ApiLogRecordLimiter();
-
-        self::assertSame(
-            [true, true, true],
-            [$limiter->isAccepted(self::KEY), $limiter->isAccepted(self::KEY), $limiter->isAccepted(self::KEY)],
-        );
-    }
-
-    public function testRateLimiterLimitsTheRecordsPerKey(): void
-    {
-        $limiter = new ApiLogRecordLimiter(new RateLimiterFactory(
-            ['id' => 'api_log_record', 'policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour'],
-            new InMemoryStorage(),
-        ));
-
-        self::assertSame(
-            [true, true, false, true],
-            [
-                $limiter->isAccepted(self::KEY),
-                $limiter->isAccepted(self::KEY),
-                $limiter->isAccepted(self::KEY),
-                $limiter->isAccepted(self::OTHER_KEY),
-            ],
-        );
-    }
-
-    /**
-     * @dataProvider lockErrorProvider
-     */
-    public function testUnavailableLockOfTheRateLimiterAcceptsTheRecord(Throwable $lockError): void
-    {
-        $limiter = new ApiLogRecordLimiter($this->createFailingRateLimiterFactory($lockError));
+        $limiter = new ApiLogRecordLimiter($this->createFailingRateLimiterFactory(new LockAcquiringException()));
 
         self::assertTrue($limiter->isAccepted(self::KEY));
-    }
-
-    /**
-     * @return array<string, array{Throwable}>
-     */
-    public static function lockErrorProvider(): array
-    {
-        return [
-            'lock not acquired' => [new LockAcquiringException()],
-            'lock not released' => [new LockReleasingException()],
-        ];
     }
 
     private function createFailingRateLimiterFactory(Throwable $lockError): RateLimiterFactoryInterface

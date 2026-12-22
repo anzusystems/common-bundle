@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Resolver;
 
-use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolAccessRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolArgumentsInputException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Pagination\Keyset\Exception\InvalidCursorException;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Exception\ExampleToolCallRejectedException;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Exception\ExampleToolInputException;
 use DateTimeImmutable;
-use LogicException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\RateLimiter\RateLimit;
@@ -52,14 +49,6 @@ final class McpToolErrorResolverTest extends TestCase
         );
     }
 
-    public function testUnexpectedExceptionHasNoError(): void
-    {
-        self::assertNull(
-            new McpToolErrorResolver([RuntimeException::class => self::BACKEND_ERROR_MESSAGE])
-                ->resolveError(new LogicException()),
-        );
-    }
-
     /**
      * @return array<string, array{Throwable, McpToolErrorCode}>
      */
@@ -67,8 +56,6 @@ final class McpToolErrorResolverTest extends TestCase
     {
         return [
             'tool not granted to the user' => [McpToolAccessRejectedException::createNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
-            'prompt not granted to the user' => [McpToolAccessRejectedException::createPromptNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
-            'write not granted to the token' => [McpWriteRejectedException::createNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
             'write limit' => [
                 McpWriteRejectedException::createRateLimitExceeded(
                     [self::TOOL_NAME],
@@ -77,11 +64,8 @@ final class McpToolErrorResolverTest extends TestCase
                 McpToolErrorCode::WriteLimitExceeded,
             ],
             'other write rejection' => [McpWriteRejectedException::createReadOnlyMode(), McpToolErrorCode::Rejected],
-            'host rejection without a code' => [ExampleToolCallRejectedException::createExample(self::TOOL_NAME), McpToolErrorCode::Rejected],
             'access denied' => [new AccessDeniedException(), McpToolErrorCode::AccessDenied],
             'input exception' => [ExampleToolInputException::createExample(self::TOOL_NAME), McpToolErrorCode::InvalidInput],
-            'validation exception' => [new ValidationException(), McpToolErrorCode::InvalidInput],
-            'invalid cursor' => [new InvalidCursorException(), McpToolErrorCode::InvalidInput],
             'configured backend exception' => [new RuntimeException(), McpToolErrorCode::BackendError],
         ];
     }

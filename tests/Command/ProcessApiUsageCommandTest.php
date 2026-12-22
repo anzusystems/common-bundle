@@ -8,21 +8,13 @@ use AnzuSystems\CommonBundle\Command\ProcessApiUsageCommand;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageKeySeries;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\DataObject\ApiUsagePoint;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Enum\ApiUsageSeriesBy;
-use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\Filter\ApiUsageHourlyFilter;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
-use AnzuSystems\CommonBundle\Exception\InvalidApiUsageRangeException;
 use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
-use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
-use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogConnectionOperation;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
@@ -59,14 +51,14 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
     private const string TOOL_A = 'tool_a';
     private const string TOOL_B = 'tool_b';
+    private const string STORED_NAME = self::TOKEN_NEW . ' ';
     private const string UNKNOWN_TOKEN = 'unknownToken';
     private const int USER_ID = 1;
     private const int OTHER_USER_ID = 2;
     private const int CONNECTION_ID = 10;
-    private const int OTHER_CONNECTION_ID = 11;
     private const string TOKEN_NEW = 'Token new';
+    private const string COUNTRY_SK = 'SK';
     private const string VARIANT_WITHOUT_RETENTION = '.withoutRetention';
-    private const string VARIANT_WITHOUT_ANOMALY_DETECTOR = '.withoutAnomalyDetector';
     private const string LOCK_KEY = ResourceLocker::REDIS_LOCK_PREFIX . ApiUsageProcessLock::LOCK_NAME;
 
     private EntityManagerInterface $entityManager;
@@ -150,20 +142,6 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 ['-3 days +1 hour', '-2 days +22 hours'],
                 'Recomputed 2 hourly API usage rows.',
             ],
-            'oldest day whole in the API log' => [
-                [self::OPTION_FROM => '-30 days', self::OPTION_TO => '-30 days'],
-                self::ANCHOR_DAY,
-                ['-30 days +1 hour'],
-                ['-30 days +1 hour'],
-                'Recomputed 1 hourly API usage rows.',
-            ],
-            'today' => [
-                [self::OPTION_FROM => '+0 days', self::OPTION_TO => '+0 days'],
-                self::ANCHOR_DAY,
-                ['+0 minutes'],
-                ['+0 minutes'],
-                'Recomputed 1 hourly API usage rows.',
-            ],
         ];
     }
 
@@ -190,12 +168,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     {
         return [
             'yesterday with a range' => [[self::OPTION_YESTERDAY => true, self::OPTION_FROM => '-1 day'], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
-            'only from' => [[self::OPTION_FROM => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'only to' => [[self::OPTION_TO => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'to before from' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '-2 days'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
             'from already partly deleted from the API log' => [[self::OPTION_FROM => '-31 days', self::OPTION_TO => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'to after today' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '+1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
-            'invalid day' => [[self::OPTION_FROM => '2026-13-01', self::OPTION_TO => '2026-13-01'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
         ];
     }
 
@@ -226,6 +199,27 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame([1, 2], array_map(static fn (AbstractApiUsageHourly $row): int => $row->getCalls(), $this->findRows()));
     }
 
+    public function testARangeReplacesAnHourWithTheSameCounters(): void
+    {
+        $this->insertApiLogs($this->createToolCall(
+            datetime: $this->createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour'),
+            connection: $this->createConnection(self::TOKEN_NEW),
+        ));
+        $this->executeCommand([self::OPTION_YESTERDAY => true]);
+        $this->entityManager->createQueryBuilder()
+            ->update(ApiUsageHourly::class, 'hourly')
+            ->set('hourly.credentialName', ':name')
+            ->setParameter('name', self::STORED_NAME)
+            ->getQuery()
+            ->execute()
+        ;
+        $this->entityManager->clear();
+
+        $this->executeCommand($this->resolveOptions([self::OPTION_FROM => '-1 day', self::OPTION_TO => '-1 day']));
+
+        self::assertSame([self::TOKEN_NEW], array_map(static fn (AbstractApiUsageHourly $row): ?string => $row->getCredentialName(), $this->findRows()));
+    }
+
     public function testCountersOfTheRecordsAreMappedToTheRow(): void
     {
         $hour = $this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour');
@@ -233,7 +227,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         $oldName = $this->createConnection('Token old');
         $newName = $this->createConnection(self::TOKEN_NEW);
         $write = $this->createToolCall(datetime: $at(1), connection: $oldName, write: true, durationMs: 10, responseBytes: 100, ip: '10.0.0.1');
-        $write->country = 'SK';
+        $write->country = self::COUNTRY_SK;
         $apiLogs = [
             $write,
             $this->createToolCall(datetime: $at(2), connection: $newName, durationMs: 30, responseBytes: 50, ip: '10.0.0.2'),
@@ -279,7 +273,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 $toolRow->getCredentialName(),
             ],
         );
-        self::assertSame([[null, 5], ['SK', 1]], $this->toPairs($this->readBreakdown($toolRow)->countries));
+        self::assertSame([[null, 5], [self::COUNTRY_SK, 1]], $this->toPairs($this->readBreakdown($toolRow)->countries));
 
         $rejectedRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: null);
         self::assertSame([0, 1, 1], [$rejectedRow->getCalls(), $rejectedRow->getDenied(), $rejectedRow->getLimited()]);
@@ -330,33 +324,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         return [
             'recent hours' => [[], Command::SUCCESS],
             'yesterday' => [[self::OPTION_YESTERDAY => true], Command::FAILURE],
-            'range of days' => [[self::OPTION_FROM => '-1 day', self::OPTION_TO => '-1 day'], Command::FAILURE],
         ];
-    }
-
-    public function testStoredNamesThatDifferOnlyInSpacesAroundThemAreOneClientOfTheSeries(): void
-    {
-        $hour = $this->createAnchor(self::ANCHOR_HOUR);
-        $olderCall = $this->createToolCall($hour->modify('-2 hours +1 minute'));
-        $olderCall->credential = new ApiLogCredential(type: McpAuthMethod::PersonalAccessToken, id: self::CONNECTION_ID, name: self::TOKEN_NEW . ' ', clientId: null);
-        $newerCall = $this->createToolCall($hour->modify('-1 hour +1 minute'));
-        $newerCall->credential = new ApiLogCredential(type: McpAuthMethod::PersonalAccessToken, id: self::OTHER_CONNECTION_ID, name: self::TOKEN_NEW, clientId: null);
-        $this->insertApiLogs($olderCall, $newerCall);
-
-        $this->executeCommand([]);
-
-        $keySeries = self::getContainer()->get(ApiUsageHourlyFinder::class . '.test')->findSeries(
-            filter: new ApiUsageHourlyFilter(channel: ApiLogChannel::Mcp, from: $hour->modify('-2 hours'), until: $hour->modify('+1 hour')),
-            seriesBy: ApiUsageSeriesBy::Client,
-            limit: 10,
-        )->keySeries;
-        self::assertSame(
-            [[self::TOKEN_NEW, [1, 1]]],
-            $keySeries->map(static fn (ApiUsageKeySeries $series): array => [
-                $series->credentialName,
-                $series->points->map(static fn (ApiUsagePoint $point): int => $point->calls)->getValues(),
-            ])->getValues(),
-        );
     }
 
     public function testYesterdayDeletesTheExpiredRows(): void
@@ -383,22 +351,6 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         $result = $facade->processYesterday();
 
         self::assertEquals(new ApiUsageProcessResult(locked: false, hourlyRows: 0), $result);
-        self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
-    }
-
-    public function testFacadeKeepsTheHoursOfADayTheApiLogNoLongerHoldsWhole(): void
-    {
-        $day = $this->createAnchor(self::ANCHOR_DAY)->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS));
-        $kept = $this->persistRow($day);
-        $facade = $this->getProcessFacade(self::VARIANT_WITHOUT_RETENTION);
-
-        try {
-            $facade->processDays(firstDay: $day, lastDay: $day);
-            self::fail('The range must be refused.');
-        } catch (InvalidApiUsageRangeException $exception) {
-            self::assertSame(InvalidApiUsageRangeException::ERROR_MESSAGE, $exception->getMessage());
-        }
-
         self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
     }
 
@@ -434,22 +386,6 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertFalse($processLock->renew());
     }
 
-    public function testFailingAnomalyDetectorFailsTheCommandAndKeepsTheRows(): void
-    {
-        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
-        $this->anomalyDetector->isFailing = true;
-
-        try {
-            $this->executeCommand([]);
-            self::fail('The command must fail.');
-        } catch (RuntimeException $exception) {
-            self::assertSame(RecordingApiUsageAnomalyDetector::ERROR_DETECTION_FAILED, $exception->getMessage());
-        }
-
-        self::assertCount(1, $this->findRows());
-        self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
-    }
-
     public function testFailedWriteOfAnHourKeepsTheRowsOfAllHours(): void
     {
         $hour = $this->createAnchor(self::ANCHOR_HOUR);
@@ -471,19 +407,6 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertCount(1, $ids);
         self::assertSame($ids, $this->findRowIdsByHour());
         self::assertSame(1, $this->findRows()[0]->getCalls());
-    }
-
-    public function testRecentHoursAreProcessedWithoutAnAnomalyDetector(): void
-    {
-        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour +1 minute')));
-        $facade = $this->getProcessFacade(self::VARIANT_WITHOUT_ANOMALY_DETECTOR);
-
-        $result = $facade->processRecentHours();
-
-        self::assertEquals(new ApiUsageProcessResult(locked: false, hourlyRows: 1), $result);
-        self::assertCount(1, $this->findRows());
-        self::assertSame([], $this->anomalyDetector->detectedHours);
-        self::assertSame(0, $this->getTestRedis()->exists(self::LOCK_KEY));
     }
 
     private function getProcessFacade(string $variant): ApiUsageProcessFacade

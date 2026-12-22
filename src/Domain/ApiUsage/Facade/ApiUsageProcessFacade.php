@@ -53,7 +53,7 @@ final readonly class ApiUsageProcessFacade
         }
         try {
             $groups = $this->apiLogFinder->findHourlyGroups(from: $from, until: $until);
-            $hourlyRows = $this->replaceHours(from: $from, until: $until, groups: $groups);
+            $hourlyRows = $this->replaceChangedHours(from: $from, until: $until, groups: $groups);
             if (false === $this->apiUsageProcessLock->renew()) {
                 return new ApiUsageProcessResult(locked: true, hourlyRows: $hourlyRows);
             }
@@ -66,6 +66,9 @@ final readonly class ApiUsageProcessFacade
     }
 
     /**
+     * Replaces also the hours whose digest did not change: a manual recompute repairs values the digest does not cover, such
+     * as the name of a connection.
+     *
      * @throws InvalidApiUsageRangeException
      */
     public function processDays(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): ApiUsageProcessResult
@@ -74,7 +77,7 @@ final readonly class ApiUsageProcessFacade
             throw new InvalidApiUsageRangeException();
         }
         try {
-            return $this->replaceDays(firstDay: $firstDay, lastDay: $lastDay);
+            return $this->replaceDays(firstDay: $firstDay, lastDay: $lastDay, onlyChangedHours: false);
         } finally {
             $this->apiUsageProcessLock->release();
         }
@@ -85,7 +88,7 @@ final readonly class ApiUsageProcessFacade
         $today = $this->createStartOfToday();
         $yesterday = $today->modify('-1 day');
         try {
-            $result = $this->replaceDays(firstDay: $yesterday, lastDay: $yesterday);
+            $result = $this->replaceDays(firstDay: $yesterday, lastDay: $yesterday, onlyChangedHours: true);
             if ($result->locked || null === $this->usageHourlyRetentionDays) {
                 return $result;
             }
@@ -107,7 +110,7 @@ final readonly class ApiUsageProcessFacade
         return $firstDay >= $firstWholeDay && $lastDay >= $firstDay && $lastDay <= $today;
     }
 
-    private function replaceDays(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): ApiUsageProcessResult
+    private function replaceDays(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay, bool $onlyChangedHours): ApiUsageProcessResult
     {
         $hourlyRows = 0;
         $until = $lastDay->modify(self::NEXT_DAY);
@@ -117,7 +120,10 @@ final readonly class ApiUsageProcessFacade
             }
             $nextHour = $hour->modify(self::NEXT_HOUR);
             $groups = $this->apiLogFinder->findHourlyGroups(from: $hour, until: $nextHour);
-            $hourlyRows += $this->replaceHours(from: $hour, until: $nextHour, groups: $groups);
+            $hourlyRows += $onlyChangedHours
+                ? $this->replaceChangedHours(from: $hour, until: $nextHour, groups: $groups)
+                : $this->replaceHours(hours: [$hour], rows: $this->apiUsageHourlyFactory->createFromGroups($groups))
+            ;
         }
 
         return new ApiUsageProcessResult(locked: false, hourlyRows: $hourlyRows);
@@ -140,17 +146,26 @@ final readonly class ApiUsageProcessFacade
     /**
      * @param Collection<int, ApiLogHourlyGroup> $groups
      */
-    private function replaceHours(DateTimeImmutable $from, DateTimeImmutable $until, Collection $groups): int
+    private function replaceChangedHours(DateTimeImmutable $from, DateTimeImmutable $until, Collection $groups): int
     {
         $rows = $this->apiUsageHourlyFactory->createFromGroups($groups);
-        $changedHours = $this->findChangedHours(from: $from, until: $until, rows: $rows);
-        if (empty($changedHours)) {
+
+        return $this->replaceHours(hours: $this->findChangedHours(from: $from, until: $until, rows: $rows), rows: $rows);
+    }
+
+    /**
+     * @param list<DateTimeImmutable> $hours
+     * @param Collection<int, AbstractApiUsageHourly> $rows
+     */
+    private function replaceHours(array $hours, Collection $rows): int
+    {
+        if (empty($hours)) {
             return 0;
         }
         $hourlyRows = 0;
         $this->apiUsageHourlyManager->beginTransaction();
         try {
-            foreach ($changedHours as $hour) {
+            foreach ($hours as $hour) {
                 $this->apiUsageHourlyRepository->deleteAllByHourRange(from: $hour, until: $hour->modify(self::NEXT_HOUR));
                 $hourlyRows += $this->apiUsageHourlyRepository->insertAll($this->filterRowsOfHour(rows: $rows, hour: $hour));
             }

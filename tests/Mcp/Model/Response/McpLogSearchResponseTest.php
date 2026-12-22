@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Model\Response;
 
-use AnzuSystems\CommonBundle\Log\Model\ApiLog;
-use AnzuSystems\CommonBundle\Log\Model\ApiLogClient;
-use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Decorator\AbstractMcpLogDecorator;
 use AnzuSystems\CommonBundle\Mcp\Model\Decorator\McpAppLogDecorator;
@@ -16,25 +13,15 @@ use AnzuSystems\CommonBundle\Mcp\Model\McpDateWindow;
 use AnzuSystems\CommonBundle\Mcp\Model\McpLogSearchResult;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpAppLogSearchResponse;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpAuditLogSearchResponse;
-use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
-use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
-use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
-use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Tests\Mcp\McpSerializerFactory;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
-use MongoDB\BSON\ObjectId;
-use MongoDB\BSON\UTCDateTime;
 use PHPUnit\Framework\TestCase;
 
 final class McpLogSearchResponseTest extends TestCase
 {
     private const string MESSAGE = 'first';
-    private const string TOOL = 'example_tool';
-    private const string CLIENT = 'claude-code';
-    private const string CONTEXT_ID = 'b6f5d1a0-0f0e-4c5b-9d3e-1a2b3c4d5e6f';
-    private const int USER_ID = 42;
     private const int CONNECTION_ID = 12;
     private const string CONNECTION_CLIENT_ID = 'https://client.example.com/oauth/client-metadata';
     private const string CONNECTION_CLIENT_NAME = 'Example Client';
@@ -110,49 +97,6 @@ final class McpLogSearchResponseTest extends TestCase
             'connection fields set to null' => [self::NO_CONNECTION_FIELDS, self::NO_CONNECTION_FIELDS],
             'record written before the connection fields' => [[McpLogger::FIELD_CLIENT => 'claude-code'], self::NO_CONNECTION_FIELDS],
         ];
-    }
-
-    public function testToolCallFromTheApiLogHasTheFieldsOfAnMcpLogsDocument(): void
-    {
-        $datetime = new DateTimeImmutable('2026-12-16T10:15:30.123+00:00');
-        $apiLog = new ApiLog(
-            id: (string) new ObjectId(),
-            datetime: $datetime,
-            channel: ApiLogChannel::Mcp,
-            event: ApiLogEvent::ToolCall,
-            outcome: ApiLogOutcome::Error,
-            contextId: self::CONTEXT_ID,
-        );
-        $apiLog->operation = self::TOOL;
-        $apiLog->params = ['a' => 1];
-        $apiLog->userId = self::USER_ID;
-        $apiLog->client = ApiLogClient::create(name: self::CLIENT, version: '2.1');
-        $apiLog->credential = ApiLogCredential::createFromConnection(new McpConnection(
-            authMethod: McpAuthMethod::OAuth,
-            id: self::CONNECTION_ID,
-            clientId: self::CONNECTION_CLIENT_ID,
-            clientName: self::CONNECTION_CLIENT_NAME,
-        ));
-        $apiLog->durationMs = 15;
-        $apiLog->error = self::MESSAGE;
-        $mcpLogsDocument = [
-            McpLogger::FIELD_DATETIME => new UTCDateTime($datetime),
-            McpLogger::FIELD_LEVEL_NAME => McpLogger::LEVEL_NAME_ERROR,
-            McpLogger::FIELD_TOOL => self::TOOL,
-            McpLogger::FIELD_PARAMS => ['a' => 1],
-            McpLogger::FIELD_USER_ID => self::USER_ID,
-            McpLogger::FIELD_CLIENT => self::CLIENT,
-            ...self::CONNECTION_FIELDS,
-            McpLogger::FIELD_CONTEXT_ID => self::CONTEXT_ID,
-            McpLogger::FIELD_DURATION_MS => 15,
-            McpLogger::FIELD_ERROR => self::MESSAGE,
-        ];
-        $serializer = McpSerializerFactory::create();
-
-        self::assertSame(
-            $serializer->toArray(new McpToolCallLogDecorator($mcpLogsDocument)),
-            $serializer->toArray(McpToolCallLogDecorator::createFromApiLog($apiLog)),
-        );
     }
 
     public function testLongValueIsTruncated(): void

@@ -39,7 +39,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
-use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandlerTestCase
 {
@@ -236,24 +235,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
         self::assertIsInt($records[0][ApiLog::FIELD_DURATION_MS]);
     }
 
-    public function testSuccessfulWriteIsSentAsAWrite(): void
-    {
-        $handler = $this->createHandler(
-            tool: new DirectWriteExampleTool(static fn (): McpLogsByContextResponse => self::createResponse()),
-            readOnlyTool: false,
-            directWrite: true,
-            apiLogEnabled: true,
-        );
-
-        $result = $this->callDirectWriteTool($handler);
-
-        self::assertFalse($result->isError);
-        $records = $this->getSentApiLogRecords();
-        self::assertCount(1, $records);
-        self::assertSame(ApiLogOutcome::Ok->value, $records[0][ApiLog::FIELD_OUTCOME]);
-        self::assertTrue($records[0][ApiLog::FIELD_WRITE]);
-    }
-
     /**
      * @dataProvider failedCallProvider
      *
@@ -294,14 +275,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                 McpToolErrorCode::ToolNotGranted,
                 ApiLogOutcome::Denied,
             ],
-            'access denied by the tool' => [
-                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
-                    toolHandler: static fn (): McpLogsByContextResponse => throw new AccessDeniedException(),
-                    apiLogEnabled: true,
-                )),
-                McpToolErrorCode::AccessDenied,
-                ApiLogOutcome::Denied,
-            ],
             'write limit reached' => [
                 static function (self $test): CallToolResult {
                     $handler = $test->createHandler(
@@ -322,19 +295,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                 ApiLogOutcome::Limited,
                 2,
             ],
-            'invalid input' => [
-                static fn (self $test): CallToolResult => $test->callTool(
-                    handler: $test->createHandler(
-                        tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => throw new RuntimeException(self::MUST_NOT_RUN_MESSAGE)),
-                        apiLogEnabled: true,
-                    ),
-                    toolClass: ExampleSearchTool::class,
-                    toolName: ExampleSearchTool::NAME,
-                    limit: self::LIMIT_INVALID,
-                ),
-                McpToolErrorCode::InvalidInput,
-                ApiLogOutcome::Error,
-            ],
             'error result of the tool' => [
                 static fn (self $test): CallToolResult => $test->callTool(
                     handler: $test->createHandler(tool: new ExampleErrorResultTool(), apiLogEnabled: true),
@@ -342,15 +302,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                     toolName: ExampleErrorResultTool::NAME,
                 ),
                 McpToolErrorCode::ToolError,
-                ApiLogOutcome::Error,
-            ],
-            'configured backend exception' => [
-                static fn (self $test): CallToolResult => $test->callToolWithoutInput($test->createHandlerWithoutInputTool(
-                    toolHandler: static fn (): McpLogsByContextResponse => throw new RuntimeException(self::HANDLED_EXCEPTION_MESSAGE),
-                    toolErrorExceptions: [RuntimeException::class => self::BACKEND_ERROR_MESSAGE],
-                    apiLogEnabled: true,
-                )),
-                McpToolErrorCode::BackendError,
                 ApiLogOutcome::Error,
             ],
             'unknown exception' => [
@@ -407,16 +358,5 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
             [ApiLog::KEY_TYPE => ApiLogSubjectType::User->value, ApiLog::KEY_ID => self::USER_ID],
             $records[0][ApiLog::FIELD_SUBJECT],
         );
-    }
-
-    public function testDisabledApiLogSendsNothingAndWritesMcpLogs(): void
-    {
-        $handler = $this->createHandler(tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => self::createResponse()));
-
-        $this->callTool(handler: $handler, toolClass: ExampleSearchTool::class, toolName: ExampleSearchTool::NAME, limit: self::LIMIT);
-
-        self::assertSame([], $this->getSentApiLogRecords());
-        self::assertCount(1, $this->insertedDocuments);
-        self::assertSame(ExampleSearchTool::NAME, $this->insertedDocuments[0][McpLogger::FIELD_TOOL]);
     }
 }

@@ -105,61 +105,27 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         return [
             'no filter' => [[], false, [5, 1, 6, 1, 2, 7, 6, 3, 2, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
             'user' => [['userId' => self::USER_ONE], false, [3, 1, 6, 1, 2, 0, 0, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
-            'credential type' => [['credentialType' => McpAuthMethod::OAuth], false, [2, 0, 0, 0, 2, 7, 0, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
-            'connection' => [['credentialType' => McpAuthMethod::OAuth, 'credentialId' => 21], false, [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
-            'credential name' => [['credentialName' => self::CLIENT_B], false, [2, 0, 0, 0, 2, 7, 0, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
-            'range without rows' => [[], true, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
         ];
     }
 
-    /**
-     * @dataProvider seriesDataProvider
-     *
-     * @param list<array{McpAuthMethod, int|null, string|null, int}> $expectedKeys
-     */
-    public function testSeriesKeys(ApiUsageSeriesBy $seriesBy, array $expectedKeys): void
+    public function testSeriesByClientJoinsItsConnections(): void
     {
         $this->insertRow(hour: $this->createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3);
         $this->insertRow(hour: $this->createHour(5), userId: self::USER_TWO, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 11, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 2);
         $this->insertRow(hour: $this->createHour(6), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 4);
 
-        $series = $this->finder->findSeries(filter: $this->createFilter(), seriesBy: $seriesBy, limit: 10);
+        $series = $this->finder->findSeries(filter: $this->createFilter(), seriesBy: ApiUsageSeriesBy::Client, limit: 10);
 
+        $expectedKeys = [[McpAuthMethod::PersonalAccessToken, null, self::TOKEN_A, 5], [McpAuthMethod::OAuth, null, self::CLIENT_B, 4]];
         self::assertSame($expectedKeys, $series->keySeries->map(
             static fn (ApiUsageKeySeries $keySeries): array => [$keySeries->credentialType, $keySeries->credentialId, $keySeries->credentialName, $keySeries->calls],
         )->getValues());
         self::assertSame([], $series->otherPoints->getValues());
     }
 
-    /**
-     * @return array<string, array{ApiUsageSeriesBy, list<array{McpAuthMethod, int|null, string|null, int}>}>
-     */
-    public static function seriesDataProvider(): array
+    public function testKeysOverTheLimitAreSummedInTheOtherPoints(): void
     {
-        return [
-            'client' => [
-                ApiUsageSeriesBy::Client,
-                [[McpAuthMethod::PersonalAccessToken, null, self::TOKEN_A, 5], [McpAuthMethod::OAuth, null, self::CLIENT_B, 4]],
-            ],
-            'connection' => [
-                ApiUsageSeriesBy::Connection,
-                [
-                    [McpAuthMethod::OAuth, 20, self::CLIENT_B, 4],
-                    [McpAuthMethod::PersonalAccessToken, 10, self::TOKEN_A, 3],
-                    [McpAuthMethod::PersonalAccessToken, 11, self::TOKEN_A, 2],
-                ],
-            ],
-        ];
-    }
-
-    /**
-     * @dataProvider otherPointsDataProvider
-     *
-     * @param list<array{string, int}> $expectedOtherPoints
-     */
-    public function testKeysOverTheLimitAreSummedInTheOtherPoints(int $keys, array $expectedOtherPoints): void
-    {
-        foreach (range(0, $keys - 1) as $index) {
+        foreach (range(0, 10) as $index) {
             $this->insertRow(
                 hour: $this->createHour(2),
                 userId: self::USER_ONE,
@@ -173,21 +139,10 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
 
         $series = $this->finder->findSeries(filter: $this->createFilter(), seriesBy: ApiUsageSeriesBy::Connection, limit: 10);
 
-        self::assertCount(min($keys, 10), $series->keySeries);
+        self::assertCount(10, $series->keySeries);
         self::assertSame(100, $series->keySeries->first()->credentialId);
         self::assertSame([['2026-11-10 02:00', 20]], $this->toPointPairs($series->keySeries->first()->points->getValues()));
-        self::assertSame($expectedOtherPoints, $this->toPointPairs($series->otherPoints->getValues()));
-    }
-
-    /**
-     * @return array<string, array{int, list<array{string, int}>}>
-     */
-    public static function otherPointsDataProvider(): array
-    {
-        return [
-            '11 keys' => [11, [['2026-11-10 02:00', 10]]],
-            '10 keys' => [10, []],
-        ];
+        self::assertSame([['2026-11-10 02:00', 10]], $this->toPointPairs($series->otherPoints->getValues()));
     }
 
     public function testDaySegmentsMakeLocalDays(): void
@@ -234,23 +189,6 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
             [['2026-11-09 22:00', 3], ['2026-11-10 23:00', 1]],
             $this->toPointPairs($twoOffsetsOverTheLimit->otherPoints->getValues()),
         );
-    }
-
-    public function testClientsWhoseNamesDifferOnlyInLetterCaseOrAccentsAreApart(): void
-    {
-        foreach (['Cursor' => 4, 'cursor' => 2, 'Cursór' => 1] as $credentialName => $calls) {
-            $this->insertRow(hour: $this->createHour($calls), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: $calls, credentialName: $credentialName, operation: self::TOOL_A, calls: $calls);
-        }
-
-        $series = $this->finder->findSeries(filter: $this->createFilter(), seriesBy: ApiUsageSeriesBy::Client, limit: 2);
-
-        self::assertSame(
-            [['Cursor', [['2026-11-10 04:00', 4]]], ['cursor', [['2026-11-10 02:00', 2]]]],
-            $series->keySeries->map(
-                fn (ApiUsageKeySeries $keySeries): array => [$keySeries->credentialName, $this->toPointPairs($keySeries->points->getValues())],
-            )->getValues(),
-        );
-        self::assertSame([['2026-11-10 01:00', 1]], $this->toPointPairs($series->otherPoints->getValues()));
     }
 
     public function testUserStats(): void

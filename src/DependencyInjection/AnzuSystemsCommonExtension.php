@@ -101,6 +101,7 @@ use AnzuSystems\CommonBundle\Serializer\Exception\SerializerExceptionHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\EnumArrayHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\GeolocationHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\McpDateTimeHandler;
+use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\QueryEnumArrayHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawArrayHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\RawObjectHandler;
 use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\UuidArrayHandler;
@@ -905,6 +906,12 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
         $container->setDefinition(
             EnumArrayHandler::class,
             new Definition(EnumArrayHandler::class)
+                ->addTag(AnzuSystemsCommonBundle::TAG_SERIALIZER_HANDLER)
+        );
+        $container->setDefinition(
+            QueryEnumArrayHandler::class,
+            new Definition(QueryEnumArrayHandler::class)
+                ->setArgument('$enumArrayHandler', new Reference(EnumArrayHandler::class))
                 ->addTag(AnzuSystemsCommonBundle::TAG_SERIALIZER_HANDLER)
         );
         $container->setDefinition(

@@ -10,7 +10,7 @@ use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
-use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\EnumArrayHandler;
+use AnzuSystems\CommonBundle\Serializer\Handler\Handlers\QueryEnumArrayHandler;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 use AnzuSystems\SerializerBundle\Handler\Handlers\ArrayStringHandler;
 use DateTimeImmutable;
@@ -47,13 +47,13 @@ abstract class AbstractApiLogCallFilter
     /**
      * @var list<ApiLogOutcome>
      */
-    #[Serialize(handler: EnumArrayHandler::class, type: ApiLogOutcome::class)]
+    #[Serialize(handler: QueryEnumArrayHandler::class, type: ApiLogOutcome::class)]
     public array $outcomes = [];
 
     /**
      * @var list<ApiLogEvent>
      */
-    #[Serialize(handler: EnumArrayHandler::class, type: ApiLogEvent::class)]
+    #[Serialize(handler: QueryEnumArrayHandler::class, type: ApiLogEvent::class)]
     public array $events = [];
 
     /**

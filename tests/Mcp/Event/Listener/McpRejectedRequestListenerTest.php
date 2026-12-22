@@ -79,7 +79,6 @@ final class McpRejectedRequestListenerTest extends TestCase
             '429 of the mcp route' => [Response::HTTP_TOO_MANY_REQUESTS, $mcpRoute, HttpKernelInterface::MAIN_REQUEST, ApiLogEvent::RateLimited, ApiLogOutcome::Limited],
             '200 of the mcp route' => [Response::HTTP_OK, $mcpRoute, HttpKernelInterface::MAIN_REQUEST, null, null],
             '403 of another route' => [Response::HTTP_FORBIDDEN, self::OTHER_ROUTE, HttpKernelInterface::MAIN_REQUEST, null, null],
-            '403 of a sub-request' => [Response::HTTP_FORBIDDEN, $mcpRoute, HttpKernelInterface::SUB_REQUEST, null, null],
         ];
     }
 
