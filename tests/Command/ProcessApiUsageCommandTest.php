@@ -47,6 +47,17 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     private const string OPTION_FROM = '--from';
     private const string OPTION_TO = '--to';
     private const string OPTION_YESTERDAY = '--yesterday';
+    private const string PREVIOUS_HOUR_START = '-1 hour +1 minute';
+    private const string TWO_HOURS_AGO_START = '-2 hours +1 minute';
+    private const string YESTERDAY_MORNING = '-1 day +1 hour';
+    private const string YESTERDAY_START = '-1 day +30 minutes';
+    private const string YESTERDAY_END = '-1 day +23 hours +30 minutes';
+    private const string THREE_DAYS_AGO = '-3 days +1 hour';
+    private const string TWO_DAYS_AGO = '-2 days +22 hours';
+    private const string ANCHOR_ITSELF = '+0 minutes';
+    private const string DAY_AGO = '-1 day';
+    private const string HOUR_AGO = '-1 hour';
+    private const string TWO_HOURS_AGO = '-2 hours';
     private const string DAY_FORMAT = 'Y-m-d';
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
     private const string TOOL_A = 'tool_a';
@@ -124,22 +135,22 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             'recent hours' => [
                 [],
                 self::ANCHOR_HOUR,
-                ['-3 hours +1 minute', '-2 hours +1 minute', '-1 hour +1 minute', '+0 minutes'],
-                ['-2 hours +1 minute', '-1 hour +1 minute', '+0 minutes'],
+                ['-3 hours +1 minute', self::TWO_HOURS_AGO_START, self::PREVIOUS_HOUR_START, self::ANCHOR_ITSELF],
+                [self::TWO_HOURS_AGO_START, self::PREVIOUS_HOUR_START, self::ANCHOR_ITSELF],
                 'Recomputed 3 hourly API usage rows.',
             ],
             'yesterday' => [
                 [self::OPTION_YESTERDAY => true],
                 self::ANCHOR_DAY,
-                ['-1 day +30 minutes', '-1 day +23 hours +30 minutes', '+0 minutes'],
-                ['-1 day +30 minutes', '-1 day +23 hours +30 minutes'],
+                [self::YESTERDAY_START, self::YESTERDAY_END, self::ANCHOR_ITSELF],
+                [self::YESTERDAY_START, self::YESTERDAY_END],
                 'Recomputed 2 hourly API usage rows, deleted 0 expired rows.',
             ],
             'range of days' => [
                 [self::OPTION_FROM => '-3 days', self::OPTION_TO => '-2 days'],
                 self::ANCHOR_DAY,
-                ['-3 days +1 hour', '-2 days +22 hours', '-1 day +1 hour'],
-                ['-3 days +1 hour', '-2 days +22 hours'],
+                [self::THREE_DAYS_AGO, self::TWO_DAYS_AGO, self::YESTERDAY_MORNING],
+                [self::THREE_DAYS_AGO, self::TWO_DAYS_AGO],
                 'Recomputed 2 hourly API usage rows.',
             ],
         ];
@@ -152,7 +163,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
      */
     public function testInvalidOptionsAreRefused(array $options, string $expectedError): void
     {
-        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour')));
+        $this->insertApiLogs($this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify(self::YESTERDAY_MORNING)));
 
         $tester = $this->executeCommand($this->resolveOptions($options));
 
@@ -167,8 +178,8 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public static function invalidOptionsDataProvider(): array
     {
         return [
-            'yesterday with a range' => [[self::OPTION_YESTERDAY => true, self::OPTION_FROM => '-1 day'], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
-            'from already partly deleted from the API log' => [[self::OPTION_FROM => '-31 days', self::OPTION_TO => '-1 day'], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
+            'yesterday with a range' => [[self::OPTION_YESTERDAY => true, self::OPTION_FROM => self::DAY_AGO], ProcessApiUsageCommand::ERROR_YESTERDAY_WITH_RANGE],
+            'from already partly deleted from the API log' => [[self::OPTION_FROM => '-31 days', self::OPTION_TO => self::DAY_AGO], ProcessApiUsageCommand::ERROR_INVALID_RANGE],
         ];
     }
 
@@ -176,8 +187,8 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     {
         $hour = $this->createAnchor(self::ANCHOR_HOUR);
         $this->insertApiLogs(
-            $this->createToolCall($hour->modify('-2 hours +1 minute')),
-            $this->createToolCall($hour->modify('-1 hour +1 minute')),
+            $this->createToolCall($hour->modify(self::TWO_HOURS_AGO_START)),
+            $this->createToolCall($hour->modify(self::PREVIOUS_HOUR_START)),
         );
         $this->executeCommand([]);
         $ids = $this->findRowIdsByHour();
@@ -192,8 +203,8 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
 
         self::assertStringContainsString('Recomputed 1 hourly API usage rows.', $this->normalizeDisplay($tester));
         $newIds = $this->findRowIdsByHour();
-        $changedHour = $hour->modify('-1 hour')->format(self::HOUR_FORMAT);
-        $unchangedHour = $hour->modify('-2 hours')->format(self::HOUR_FORMAT);
+        $changedHour = $hour->modify(self::HOUR_AGO)->format(self::HOUR_FORMAT);
+        $unchangedHour = $hour->modify(self::TWO_HOURS_AGO)->format(self::HOUR_FORMAT);
         self::assertSame($ids[$unchangedHour], $newIds[$unchangedHour]);
         self::assertNotSame($ids[$changedHour], $newIds[$changedHour]);
         self::assertSame([1, 2], array_map(static fn (AbstractApiUsageHourly $row): int => $row->getCalls(), $this->findRows()));
@@ -202,7 +213,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public function testARangeReplacesAnHourWithTheSameCounters(): void
     {
         $this->insertApiLogs($this->createToolCall(
-            datetime: $this->createAnchor(self::ANCHOR_DAY)->modify('-1 day +1 hour'),
+            datetime: $this->createAnchor(self::ANCHOR_DAY)->modify(self::YESTERDAY_MORNING),
             connection: $this->createConnection(self::TOKEN_NEW),
         ));
         $this->executeCommand([self::OPTION_YESTERDAY => true]);
@@ -215,14 +226,14 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         ;
         $this->entityManager->clear();
 
-        $this->executeCommand($this->resolveOptions([self::OPTION_FROM => '-1 day', self::OPTION_TO => '-1 day']));
+        $this->executeCommand($this->resolveOptions([self::OPTION_FROM => self::DAY_AGO, self::OPTION_TO => self::DAY_AGO]));
 
         self::assertSame([self::TOKEN_NEW], array_map(static fn (AbstractApiUsageHourly $row): ?string => $row->getCredentialName(), $this->findRows()));
     }
 
     public function testCountersOfTheRecordsAreMappedToTheRow(): void
     {
-        $hour = $this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour');
+        $hour = $this->createAnchor(self::ANCHOR_HOUR)->modify(self::HOUR_AGO);
         $at = static fn (int $minutes): DateTimeImmutable => $hour->modify(sprintf('+%d minutes', $minutes));
         $oldName = $this->createConnection('Token old');
         $newName = $this->createConnection(self::TOKEN_NEW);
@@ -244,7 +255,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             $this->createAuthFailure($at(13), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             $this->createConnectionEvent($at(14), $newName),
             $this->createAuthFailure($at(15), ApiUsageHourlyFactory::EXPIRED_TOKEN_FAILURE_REASON),
-            $this->createAuthFailure($hour->modify('-1 hour +1 minute'), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
+            $this->createAuthFailure($hour->modify(self::PREVIOUS_HOUR_START), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             ...$this->createBreakdownRecords($at(20)),
         ];
         $this->insertApiLogs(...$apiLogs);
@@ -303,8 +314,8 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public function testLockOfAnotherProcess(array $options, int $expectedStatus): void
     {
         $this->insertApiLogs(
-            $this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify('-1 hour')),
-            $this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify('-1 day')),
+            $this->createToolCall($this->createAnchor(self::ANCHOR_HOUR)->modify(self::HOUR_AGO)),
+            $this->createToolCall($this->createAnchor(self::ANCHOR_DAY)->modify(self::DAY_AGO)),
         );
         $this->otherLock = $this->createOtherLock();
         $this->otherLock->acquire();
@@ -357,16 +368,16 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public function testAnomalyDetectorGetsTheRecentHoursAfterTheRowsAreWritten(): void
     {
         $hour = $this->createAnchor(self::ANCHOR_HOUR);
-        $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +1 minute')));
+        $this->insertApiLogs($this->createToolCall($hour->modify(self::PREVIOUS_HOUR_START)));
 
         $this->executeCommand([]);
         $this->executeCommand([self::OPTION_YESTERDAY => true]);
-        $day = $hour->modify('-1 day')->format(self::DAY_FORMAT);
+        $day = $hour->modify(self::DAY_AGO)->format(self::DAY_FORMAT);
         $this->executeCommand([self::OPTION_FROM => $day, self::OPTION_TO => $day]);
 
         $detectedHours = $this->anomalyDetector->detectedHours;
         self::assertCount(1, $detectedHours);
-        self::assertSame($hour->modify('-2 hours')->getTimestamp(), $detectedHours[0]->from->getTimestamp());
+        self::assertSame($hour->modify(self::TWO_HOURS_AGO)->getTimestamp(), $detectedHours[0]->from->getTimestamp());
         self::assertSame($hour->modify('+1 hour')->getTimestamp(), $detectedHours[0]->until->getTimestamp());
         self::assertCount(1, $detectedHours[0]->groups);
         self::assertSame([1], $this->anomalyDetector->storedRowCounts);
@@ -389,10 +400,10 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
     public function testFailedWriteOfAnHourKeepsTheRowsOfAllHours(): void
     {
         $hour = $this->createAnchor(self::ANCHOR_HOUR);
-        $this->insertApiLogs($this->createToolCall($hour->modify('-2 hours +1 minute')));
+        $this->insertApiLogs($this->createToolCall($hour->modify(self::TWO_HOURS_AGO_START)));
         $this->executeCommand([]);
         $ids = $this->findRowIdsByHour();
-        $tooLongOperation = $this->createToolCall($hour->modify('-1 hour +1 minute'));
+        $tooLongOperation = $this->createToolCall($hour->modify(self::PREVIOUS_HOUR_START));
         $tooLongOperation->operation = str_repeat('x', AbstractApiUsageHourly::OPERATION_MAX_LENGTH + 1);
         $this->insertApiLogs($this->createToolCall($hour->modify('-2 hours +2 minutes')), $tooLongOperation);
 

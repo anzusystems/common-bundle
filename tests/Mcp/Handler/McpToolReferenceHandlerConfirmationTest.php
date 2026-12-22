@@ -181,7 +181,7 @@ final class McpToolReferenceHandlerConfirmationTest extends AbstractMcpToolRefer
 
     public function testClosedAccessFailsBeforeThePreview(): void
     {
-        $handler = $this->createWriteHandler(toolGranted: true, writeGranted: false);
+        $handler = $this->createWriteHandler(writeGranted: false);
 
         $result = $this->callWriteTool($handler, $this->createModernArguments());
 
@@ -220,7 +220,7 @@ final class McpToolReferenceHandlerConfirmationTest extends AbstractMcpToolRefer
         $session = new Session(new InMemorySessionStore());
         $session->set('protocol_version', ProtocolVersion::V2025_11_25->value);
         $session->set('client_capabilities', ['elicitation' => []]);
-        $session->set('client_info', ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION]);
+        $session->set(self::SESSION_CLIENT_INFO, ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION]);
 
         $result = $this->callWriteTool($handler, self::WRITE_ARGUMENTS + [
             self::SESSION_ARGUMENT => $session,

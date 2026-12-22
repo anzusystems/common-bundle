@@ -29,7 +29,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpToolScopeProvider;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleContextTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultWithoutKeyTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleResultWriteTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWithoutInputTool;
@@ -96,6 +95,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
     protected const string ACTION_FIELD = 'action';
     protected const string CONTENT_FIELD = 'content';
     protected const string ACTION_ACCEPT = 'accept';
+    protected const string SESSION_CLIENT_INFO = 'client_info';
     protected const string SESSION_ARGUMENT = '_session';
     protected const string REQUEST_ARGUMENT = '_request';
     protected const string LOCALE_SEPARATOR = '|';
@@ -109,7 +109,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         ExampleWithoutInputTool::NAME,
         ExampleContextTool::NAME,
         ExampleErrorResultTool::NAME,
-        ExampleErrorResultWithoutKeyTool::NAME,
         ExampleResultWriteTool::NAME,
         ExampleWriteTool::NAME,
         UnserializableResponseWriteTool::NAME,
@@ -228,15 +227,10 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         return $translator;
     }
 
-    /**
-     * @param array<class-string<Throwable>, string> $toolErrorExceptions
-     */
     protected function createWriteHandler(
         bool $writable = true,
         ?object $currentState = null,
         ?Throwable $previewException = null,
-        array $toolErrorExceptions = [],
-        bool $toolGranted = true,
         bool $writeGranted = true,
         RequestStack $requestStack = new RequestStack(),
         ?string $userLocale = null,
@@ -250,8 +244,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
 
                 return self::createResponse();
             }),
-            toolErrorExceptions: $toolErrorExceptions,
-            toolGranted: $toolGranted,
             readOnlyTool: false,
             writeGranted: $writeGranted,
             requestStack: $requestStack,

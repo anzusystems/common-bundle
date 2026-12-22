@@ -147,14 +147,14 @@ final class McpToolSchemaCompilerPassTest extends TestCase
     /**
      * @param class-string $toolClass
      */
-    private function createContainer(string $toolClass, ?string $toolName = null): ContainerBuilder
+    private function createContainer(string $toolClass): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter(McpCompilerPass::SERVER_NAME_PARAM, self::SERVER_NAME);
         $container->setDefinition(sprintf(McpCompilerPass::BUILDER_ID_FORMAT, self::SERVER_NAME), new Definition())
             ->addMethodCall(self::ADD_TOOL_METHOD, [
                 [$toolClass, McpToolSignatureResolver::INVOKE_METHOD],
-                $toolName,
+                null,
                 null,
                 self::DESCRIPTION,
                 null,

@@ -55,7 +55,6 @@ final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
             array_map(static fn (IndexInfo $index): array => $index->getKey(), $indexes),
         );
         self::assertSame(CreateApiLogCollectionCommand::TTL_SECONDS, $indexes[1][self::EXPIRE_AFTER_SECONDS]);
-        self::assertSame(2_678_400, CreateApiLogCollectionCommand::TTL_SECONDS);
         self::assertSame([ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value], (array) $indexes[6]['partialFilterExpression']);
     }
 

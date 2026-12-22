@@ -36,12 +36,10 @@ final class McpAuditLogAwareTraitTest extends TestCase
         self::assertSame([self::USER_ID], $request->attributes->get(AuditLogResourceHelper::RESOURCE_ID_ATTR_NAME));
     }
 
-    private function createTool(?Request $request = null): object
+    private function createTool(Request $request): object
     {
         $requestStack = new RequestStack();
-        if ($request instanceof Request) {
-            $requestStack->push($request);
-        }
+        $requestStack->push($request);
         $tool = new class() {
             use McpAuditLogAwareTrait;
 

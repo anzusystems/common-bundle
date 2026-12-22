@@ -12,12 +12,14 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class ContentIdOnResponseTest extends AbstractControllerTest
 {
+    private const string URI = '/something';
+
     /**
      * @throws JsonException
      */
     public function testContextId(): void
     {
-        $this->get(uri: '/something');
+        $this->get(uri: self::URI);
 
         $this->assertTrue(self::$client->getResponse()->headers->has(AnzuKernel::CONTEXT_IDENTITY_HEADER));
         $this->assertSame(
@@ -31,7 +33,7 @@ final class ContentIdOnResponseTest extends AbstractControllerTest
      */
     public function testContextIdOfTheRequestIsKeptOnlyAsAValidUuid(string $requestContextId, bool $expectedKept): void
     {
-        self::$client->request(method: Request::METHOD_GET, uri: '/something', server: ['HTTP_X_CONTEXT_ID' => $requestContextId]);
+        self::$client->request(method: Request::METHOD_GET, uri: self::URI, server: ['HTTP_X_CONTEXT_ID' => $requestContextId]);
 
         $contextId = (string) self::$client->getResponse()->headers->get(AnzuKernel::CONTEXT_IDENTITY_HEADER);
         $this->assertTrue(uuid_is_valid($contextId));

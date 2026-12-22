@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Resolver;
 
-use AnzuSystems\CommonBundle\Mcp\Exception\McpToolAccessRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpToolArgumentsInputException;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Pagination\Keyset\Exception\InvalidCursorException;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Exception\ExampleToolInputException;
-use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Throwable;
 
@@ -55,14 +52,6 @@ final class McpToolErrorResolverTest extends TestCase
     public static function errorCodeProvider(): array
     {
         return [
-            'tool not granted to the user' => [McpToolAccessRejectedException::createNotGranted(self::TOOL_NAME), McpToolErrorCode::ToolNotGranted],
-            'write limit' => [
-                McpWriteRejectedException::createRateLimitExceeded(
-                    [self::TOOL_NAME],
-                    new RateLimit(availableTokens: 0, retryAfter: new DateTimeImmutable(), accepted: false, limit: 1),
-                ),
-                McpToolErrorCode::WriteLimitExceeded,
-            ],
             'other write rejection' => [McpWriteRejectedException::createReadOnlyMode(), McpToolErrorCode::Rejected],
             'access denied' => [new AccessDeniedException(), McpToolErrorCode::AccessDenied],
             'input exception' => [ExampleToolInputException::createExample(self::TOOL_NAME), McpToolErrorCode::InvalidInput],

@@ -2,7 +2,8 @@
 
 Opt-in MCP (Model Context Protocol) server infrastructure built on [symfony/mcp-bundle](https://github.com/symfony/mcp-bundle),
 including three diagnostic log tools (`search_app_logs`, `search_audit_logs`, `get_logs_by_context`) that read the
-bundle's own `appLogs`/`auditLogs` mongo collections plus a dedicated capped `mcpLogs` collection of MCP tool calls.
+bundle's own `appLogs`/`auditLogs` mongo collections plus a dedicated capped `mcpLogs` collection of MCP tool calls, or
+the `apiLogs` collection instead of it with `api_log.enabled: true` (see [API log](#api-log)).
 
 The section is disabled by default. A project that does not enable it needs no new packages, env variables or
 infrastructure after a bundle upgrade.

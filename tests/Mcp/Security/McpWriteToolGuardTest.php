@@ -27,7 +27,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ServiceLocator;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
@@ -136,7 +135,7 @@ final class McpWriteToolGuardTest extends TestCase
         return $input;
     }
 
-    private function createGuard(bool $writeGranted = true, ?Request $request = null, ?int $writeLimit = null): McpWriteToolGuard
+    private function createGuard(bool $writeGranted = true, ?int $writeLimit = null): McpWriteToolGuard
     {
         $currentUserProvider = $this->createStub(CurrentAnzuUserProvider::class);
         $currentUserProvider->method('getCurrentUser')
@@ -156,10 +155,6 @@ final class McpWriteToolGuardTest extends TestCase
         $security = $this->createMock(Security::class);
         $security->method('isGranted')
             ->willReturn(true);
-        $requestStack = new RequestStack();
-        if ($request instanceof Request) {
-            $requestStack->push($request);
-        }
 
         return new McpWriteToolGuard(
             toolAccessChecker: new McpToolAccessChecker(
@@ -175,7 +170,7 @@ final class McpWriteToolGuardTest extends TestCase
                     new McpToolScope(writeToolNames: $writeGranted ? [self::WRITE_TOOL_NAME] : []),
                 ),
             ),
-            requestStack: $requestStack,
+            requestStack: new RequestStack(),
             writeConfirmation: new McpWriteConfirmation(
                 translator: $this->createStub(TranslatorInterface::class),
                 currentUserProvider: $currentUserProvider,

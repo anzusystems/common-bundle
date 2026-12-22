@@ -65,15 +65,14 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
      * @param array{userId?: int, credentialType?: McpAuthMethod, credentialId?: int, credentialName?: string} $filterValues
      * @param list<int|string|null> $expected
      */
-    public function testTotals(array $filterValues, bool $emptyRange, array $expected): void
+    public function testTotals(array $filterValues, array $expected): void
     {
         $this->insertTotalsRows();
-        $fromHour = $emptyRange ? -48 : 0;
         $filter = new ApiUsageHourlyFilter(
             ...$filterValues,
             channel: ApiLogChannel::Mcp,
-            from: $this->createHour($fromHour),
-            until: $this->createHour($fromHour + 24),
+            from: $this->createHour(0),
+            until: $this->createHour(24),
         );
 
         $totals = $this->finder->findTotals($filter);
@@ -98,13 +97,13 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
     }
 
     /**
-     * @return array<string, array{array<string, mixed>, bool, list<int|string|null>}>
+     * @return array<string, array{array<string, mixed>, list<int|string|null>}>
      */
     public static function totalsDataProvider(): array
     {
         return [
-            'no filter' => [[], false, [5, 1, 6, 1, 2, 7, 6, 3, 2, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
-            'user' => [['userId' => self::USER_ONE], false, [3, 1, 6, 1, 2, 0, 0, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
+            'no filter' => [[], [5, 1, 6, 1, 2, 7, 6, 3, 2, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
+            'user' => [['userId' => self::USER_ONE], [3, 1, 6, 1, 2, 0, 0, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
         ];
     }
 

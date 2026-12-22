@@ -19,6 +19,7 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
 {
     use ApiLogTestTrait;
 
+    private const string PARAM_FILTER = 'filter';
     private const string UNKNOWN_FIELD = 'fieldOfANewerRelease';
     private const string DATETIME_FORMAT = 'Y-m-d\TH:i:s.v';
     private const string VALIDATED_COLLECTION = 'apiLogsMessageHandlerTest';
@@ -81,8 +82,8 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         $tooDeepParams = self::createNestedParams(ApiLog::PARAMS_MAX_DEPTH + 1);
 
         return [
-            'null byte in a nested key next to the key without it' => [['filter' => ["\0" => 1, 'a' => 2, "a\0" => 3]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2, "a\u{FFFD}" => 3]]],
-            'nested empty key' => [['filter' => ['' => 1, 'a' => 2]], ['filter' => ["\u{FFFD}" => 1, 'a' => 2]]],
+            'null byte in a nested key next to the key without it' => [[self::PARAM_FILTER => ["\0" => 1, 'a' => 2, "a\0" => 3]], [self::PARAM_FILTER => ["\u{FFFD}" => 1, 'a' => 2, "a\u{FFFD}" => 3]]],
+            'nested empty key' => [[self::PARAM_FILTER => ['' => 1, 'a' => 2]], [self::PARAM_FILTER => ["\u{FFFD}" => 1, 'a' => 2]]],
             'infinite numbers' => [['limit' => INF, 'range' => ['min' => -INF, 'max' => 1.5]], ['limit' => 'INF', 'range' => ['min' => '-INF', 'max' => 1.5]]],
             'too deep nesting' => [$tooDeepParams, [ApiLog::PARAMS_TRUNCATED_KEY => json_encode($tooDeepParams, JSON_THROW_ON_ERROR) |> strlen(...)]],
         ];

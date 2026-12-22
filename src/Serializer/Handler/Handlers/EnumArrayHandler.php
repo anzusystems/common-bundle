@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Serializer\Handler\Handlers;
 
-use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\Contracts\Model\Enum\EnumInterface;
 use AnzuSystems\SerializerBundle\Context\SerializationContext;
-use AnzuSystems\SerializerBundle\Exception\DeserializationException;
 use AnzuSystems\SerializerBundle\Exception\SerializerException;
 use AnzuSystems\SerializerBundle\Handler\Handlers\AbstractHandler;
 use AnzuSystems\SerializerBundle\Metadata\Metadata;
@@ -45,7 +43,7 @@ final class EnumArrayHandler extends AbstractHandler
             return [];
         }
         if (false === is_array($value)) {
-            throw new DeserializationException(ValidationException::ERROR_FIELD_INVALID);
+            throw $this->invalidValue($value, $metadata);
         }
         $enumClass = $this->getEnumClass($metadata);
         $enums = [];
@@ -53,7 +51,7 @@ final class EnumArrayHandler extends AbstractHandler
             try {
                 $enums[] = $enumClass::from($item);
             } catch (TypeError|ValueError) {
-                throw new DeserializationException(ValidationException::ERROR_FIELD_INVALID);
+                throw $this->invalidValue($item, $metadata);
             }
         }
 

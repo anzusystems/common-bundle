@@ -47,11 +47,10 @@ final class McpRejectedRequestListenerTest extends TestCase
     public function testRejectedResponseOfTheMcpRouteIsWritten(
         int $statusCode,
         string $route,
-        int $requestType,
         ?ApiLogEvent $expectedEvent,
         ?ApiLogOutcome $expectedOutcome,
     ): void {
-        $this->dispatch(userId: self::USER_ID, statusCode: $statusCode, route: $route, requestType: $requestType);
+        $this->dispatch(userId: self::USER_ID, statusCode: $statusCode, route: $route);
 
         $records = ApiLogCollectorFactory::getSentRecords($this->transport);
         if (null === $expectedEvent) {
@@ -68,17 +67,17 @@ final class McpRejectedRequestListenerTest extends TestCase
     }
 
     /**
-     * @return array<string, array{int, string, int, ApiLogEvent|null, ApiLogOutcome|null}>
+     * @return array<string, array{int, string, ApiLogEvent|null, ApiLogOutcome|null}>
      */
     public static function responseProvider(): array
     {
         $mcpRoute = self::createMcpRoute();
 
         return [
-            '403 of the mcp route' => [Response::HTTP_FORBIDDEN, $mcpRoute, HttpKernelInterface::MAIN_REQUEST, ApiLogEvent::AccessDenied, ApiLogOutcome::Denied],
-            '429 of the mcp route' => [Response::HTTP_TOO_MANY_REQUESTS, $mcpRoute, HttpKernelInterface::MAIN_REQUEST, ApiLogEvent::RateLimited, ApiLogOutcome::Limited],
-            '200 of the mcp route' => [Response::HTTP_OK, $mcpRoute, HttpKernelInterface::MAIN_REQUEST, null, null],
-            '403 of another route' => [Response::HTTP_FORBIDDEN, self::OTHER_ROUTE, HttpKernelInterface::MAIN_REQUEST, null, null],
+            '403 of the mcp route' => [Response::HTTP_FORBIDDEN, $mcpRoute, ApiLogEvent::AccessDenied, ApiLogOutcome::Denied],
+            '429 of the mcp route' => [Response::HTTP_TOO_MANY_REQUESTS, $mcpRoute, ApiLogEvent::RateLimited, ApiLogOutcome::Limited],
+            '200 of the mcp route' => [Response::HTTP_OK, $mcpRoute, null, null],
+            '403 of another route' => [Response::HTTP_FORBIDDEN, self::OTHER_ROUTE, null, null],
         ];
     }
 
@@ -142,7 +141,6 @@ final class McpRejectedRequestListenerTest extends TestCase
         int $userId,
         int $statusCode,
         ?string $route = null,
-        int $requestType = HttpKernelInterface::MAIN_REQUEST,
         ?RateLimiterFactoryInterface $rateLimiter = null,
         ?string $clientIp = null,
     ): void {
@@ -169,7 +167,7 @@ final class McpRejectedRequestListenerTest extends TestCase
         $listener(new ResponseEvent(
             kernel: $this->createStub(HttpKernelInterface::class),
             request: $request,
-            requestType: $requestType,
+            requestType: HttpKernelInterface::MAIN_REQUEST,
             response: new Response(status: $statusCode),
         ));
     }

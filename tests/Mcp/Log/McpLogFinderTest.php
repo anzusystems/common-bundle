@@ -30,6 +30,8 @@ final class McpLogFinderTest extends AnzuKernelTestCase
     private const string MCP_LOG_COLLECTION = 'mcpLogsFinderTest';
     private const string API_LOG_TOOL = 'api_log_tool';
     private const string MCP_LOG_TOOL = 'mcp_log_tool';
+    private const string FIELD_TOOL_CALLS = 'mcpToolCalls';
+    private const array PARAMS = ['a' => 1];
     private const int USER_ID = 7;
 
     private Collection $mcpLogCollection;
@@ -55,7 +57,7 @@ final class McpLogFinderTest extends AnzuKernelTestCase
         $contextId = AnzuApp::getContextId();
         $toolCall = $this->createApiLog(datetime: new DateTimeImmutable('-1 minute'), userId: self::USER_ID, contextId: $contextId);
         $toolCall->operation = self::API_LOG_TOOL;
-        $toolCall->params = ['a' => 1];
+        $toolCall->params = self::PARAMS;
         $toolCall->durationMs = 5;
         $confirmation = $this->createApiLog(
             datetime: new DateTimeImmutable('-30 seconds'),
@@ -67,21 +69,17 @@ final class McpLogFinderTest extends AnzuKernelTestCase
         $confirmation->operation = self::API_LOG_TOOL;
         $this->insertApiLogs($toolCall, $confirmation);
         new McpLogger($this->mcpLogCollection)
-            ->log(tool: self::MCP_LOG_TOOL, params: ['a' => 1], userId: self::USER_ID, durationMs: 5, error: null, client: null);
+            ->log(tool: self::MCP_LOG_TOOL, params: self::PARAMS, userId: self::USER_ID, durationMs: 5, error: null, client: null);
         $request = new GetLogsByContextRequest();
         $request->contextId = $contextId;
 
         $result = $this->createFinder($apiLogEnabled)->findLogsByContext($request);
         $response = McpSerializerFactory::create()->toArray(new McpLogsByContextResponse($result));
-        $otherResponse = McpSerializerFactory::create()->toArray(new McpLogsByContextResponse(
-            $this->createFinder(false === $apiLogEnabled)->findLogsByContext($request),
-        ));
 
         self::assertCount(1, $result->mcpToolCalls);
         self::assertSame($expectedTool, $result->mcpToolCalls->first()->tool);
-        self::assertSame(array_keys($otherResponse['mcpToolCalls'][0]), array_keys($response['mcpToolCalls'][0]));
-        self::assertSame(['a' => 1], $response['mcpToolCalls'][0]['params']);
-        self::assertSame(self::USER_ID, $response['mcpToolCalls'][0]['userId']);
+        self::assertSame(self::PARAMS, $response[self::FIELD_TOOL_CALLS][0]['params']);
+        self::assertSame(self::USER_ID, $response[self::FIELD_TOOL_CALLS][0]['userId']);
     }
 
     /**

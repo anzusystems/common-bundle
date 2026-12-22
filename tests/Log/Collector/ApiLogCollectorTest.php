@@ -34,6 +34,10 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     private const string HEADER_COUNTRY = 'CF-IPCountry';
     private const string HEADER_ASN = 'X-Client-Asn';
     private const string HEADER_USER_AGENT = 'User-Agent';
+    private const string COUNTRY = 'SK';
+    private const int ASN = 13_335;
+    private const string INVALID_HEADER = 'abc';
+    private const string PARAM_VALUES = 'values';
     private const string FAILURE_REASON = 'unknownToken';
     private const string TOKEN_KIND = 'personalAccessToken';
 
@@ -92,8 +96,8 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     public static function requestHeadersProvider(): array
     {
         return [
-            'country and network' => [[self::HEADER_COUNTRY => 'SK', self::HEADER_ASN => '13335'], 'SK', 13_335],
-            'invalid values' => [[self::HEADER_COUNTRY => 'abc', self::HEADER_ASN => 'abc'], null, null],
+            'country and network' => [[self::HEADER_COUNTRY => self::COUNTRY, self::HEADER_ASN => (string) self::ASN], self::COUNTRY, self::ASN],
+            'invalid values' => [[self::HEADER_COUNTRY => self::INVALID_HEADER, self::HEADER_ASN => self::INVALID_HEADER], null, null],
         ];
     }
 
@@ -187,9 +191,9 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     private function createParamsOfBytes(int $bytes): array
     {
         $values = array_fill(start_index: 0, count: 16, value: str_repeat('x', ApiLog::PARAMS_TEXT_MAX_LENGTH));
-        $baseBytes = json_encode(['values' => $values], JSON_THROW_ON_ERROR) |> strlen(...);
+        $baseBytes = json_encode([self::PARAM_VALUES => $values], JSON_THROW_ON_ERROR) |> strlen(...);
         $values[] = str_repeat('x', $bytes - $baseBytes - 3);
 
-        return ['values' => $values];
+        return [self::PARAM_VALUES => $values];
     }
 }

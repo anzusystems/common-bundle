@@ -32,6 +32,7 @@ final readonly class ApiUsageProcessFacade
     private const string TIMEZONE_UTC = 'UTC';
     private const string NEXT_HOUR = '+1 hour';
     private const string NEXT_DAY = '+1 day';
+    private const string DAYS_BACK_FORMAT = '-%d days';
 
     public function __construct(
         private ApiLogFinder $apiLogFinder,
@@ -94,7 +95,7 @@ final readonly class ApiUsageProcessFacade
             }
 
             return $this->deleteExpiredHours(
-                before: $today->modify(sprintf('-%d days', $this->usageHourlyRetentionDays)),
+                before: $today->modify(sprintf(self::DAYS_BACK_FORMAT, $this->usageHourlyRetentionDays)),
                 hourlyRows: $result->hourlyRows,
             );
         } finally {
@@ -105,7 +106,7 @@ final readonly class ApiUsageProcessFacade
     private function isRangeInApiLog(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): bool
     {
         $today = $this->createStartOfToday();
-        $firstWholeDay = $today->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS - 1));
+        $firstWholeDay = $today->modify(sprintf(self::DAYS_BACK_FORMAT, ApiLog::RETENTION_DAYS - 1));
 
         return $firstDay >= $firstWholeDay && $lastDay >= $firstDay && $lastDay <= $today;
     }

@@ -20,28 +20,26 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
      * @dataProvider validRequestProvider
      *
      * @param list<int> $exampleIds
-     * @param int|list<int>|null $compositeId
      */
-    public function testMissingOrExistingIdsPass(?int $exampleId, array $exampleIds, int|array|null $compositeId): void
+    public function testMissingOrExistingIdsPass(?int $exampleId, array $exampleIds): void
     {
         $violations = $this->getValidator()
             ->validate($this->createRequest(
                 exampleId: $exampleId,
                 exampleIds: $exampleIds,
-                compositeId: $compositeId,
             ));
 
         self::assertCount(0, $violations);
     }
 
     /**
-     * @return array<string, array{?int, list<int>, int|list<int>|null}>
+     * @return array<string, array{?int, list<int>}>
      */
     public static function validRequestProvider(): array
     {
         return [
-            'existing id' => [Example::EXAMPLE_INSTANCE_ID, [], null],
-            'existing ids with a duplicate' => [null, [Example::EXAMPLE_INSTANCE_ID, Example::EXAMPLE_INSTANCE_ID], null],
+            'existing id' => [Example::EXAMPLE_INSTANCE_ID, []],
+            'existing ids with a duplicate' => [null, [Example::EXAMPLE_INSTANCE_ID, Example::EXAMPLE_INSTANCE_ID]],
         ];
     }
 
@@ -95,14 +93,12 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
 
     /**
      * @param list<int> $exampleIds
-     * @param int|list<int>|null $compositeId
      */
-    private function createRequest(?int $exampleId = null, array $exampleIds = [], int|array|null $compositeId = null): ExistingIdExampleRequest
+    private function createRequest(?int $exampleId = null, array $exampleIds = []): ExistingIdExampleRequest
     {
         $request = new ExistingIdExampleRequest();
         $request->exampleId = $exampleId;
         $request->exampleIds = $exampleIds;
-        $request->compositeId = $compositeId;
 
         return $request;
     }

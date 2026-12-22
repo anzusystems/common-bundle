@@ -11,6 +11,7 @@ use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogAuthFailureIpGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
+use AnzuSystems\CommonBundle\Log\Model\Filter\AbstractApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogAuthFailureFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogCallFilter;
 use AnzuSystems\CommonBundle\Log\Model\Filter\ApiLogMyCallFilter;
@@ -48,8 +49,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     private const string COUNTRY_SK = 'SK';
     private const string COUNTRY_CZ = 'CZ';
     private const int ASN = 13_335;
-    private const string CONTEXT_A = 'context-a';
-    private const string CONTEXT_D = 'context-d';
+    private const string PARAM_EVENTS = 'events';
     private const string TIMEZONE_UTC = 'UTC';
     private const string QUERY_DATETIME_FORMAT = 'Y-m-d\TH:i:s.u\Z';
     private const array QUERY_DATETIME_FIELDS = ['from', 'to'];
@@ -138,12 +138,15 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $callFilter->limit = ApiLogFinder::LIMIT_MAX + 1;
         $myCallFilter = new ApiLogMyCallFilter();
         $myCallFilter->offset = -1;
+        $contextFilter = new ApiLogCallFilter();
+        $contextFilter->contextIds = array_map(strval(...), range(1, AbstractApiLogCallFilter::CONTEXT_IDS_MAX + 1));
         $authFailureFilter = new ApiLogAuthFailureFilter();
         $authFailureFilter->limit = ApiLogFinder::LIMIT_MIN - 1;
 
         return [
             'calls' => [static fn (ApiLogFinder $finder): mixed => $finder->findCalls($callFilter)],
             'calls of a user' => [static fn (ApiLogFinder $finder): mixed => $finder->findCallsByUser(filter: $myCallFilter, userId: self::USER_ONE)],
+            'too many context ids' => [static fn (ApiLogFinder $finder): mixed => $finder->findCalls($contextFilter)],
             'rejected authentications' => [static fn (ApiLogFinder $finder): mixed => $finder->findAuthFailureIpGroups($authFailureFilter)],
         ];
     }
@@ -197,8 +200,8 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     {
         return [
             'no events' => [[], [ApiLogEvent::ToolCall->value, ApiLogEvent::Confirmation->value, ApiLogEvent::RateLimited->value, ApiLogEvent::AccessDenied->value]],
-            'only events of others' => [['events' => ApiLogEvent::Connection->value . ',' . ApiLogEvent::AuthFailure->value], []],
-            'a connection and a tool call' => [['events' => ApiLogEvent::Connection->value . ',' . ApiLogEvent::ToolCall->value], [ApiLogEvent::ToolCall->value]],
+            'only events of others' => [[self::PARAM_EVENTS => ApiLogEvent::Connection->value . ',' . ApiLogEvent::AuthFailure->value], []],
+            'a connection and a tool call' => [[self::PARAM_EVENTS => ApiLogEvent::Connection->value . ',' . ApiLogEvent::ToolCall->value], [ApiLogEvent::ToolCall->value]],
         ];
     }
 
@@ -349,18 +352,18 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $clientB = $this->createConnection(authMethod: McpAuthMethod::OAuth, id: 20, name: self::CLIENT_B);
         $tokenC = $this->createConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: 30, name: 'Token C');
 
-        $a = $this->createCall(datetime: $now->modify('-50 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA, contextId: self::CONTEXT_A);
+        $a = $this->createCall(datetime: $now->modify('-50 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
         $b = $this->createCall(datetime: $now->modify('-40 minutes'), ip: self::IP_TWO, userId: self::USER_TWO, connection: $clientB, outcome: ApiLogOutcome::Error);
         $b->operation = self::TOOL_B;
         $c = $this->createApiLog(datetime: $now->modify('-30 minutes'), event: ApiLogEvent::AccessDenied, outcome: ApiLogOutcome::Denied, userId: self::USER_ONE, connection: $clientB);
         $c->ip = self::IP_ONE;
-        $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL, contextId: self::CONTEXT_D);
+        $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL);
         $e = $this->createApiLog(datetime: $now->modify('-10 minutes'), event: ApiLogEvent::Connection, userId: self::USER_TWO, connection: $tokenC);
         $e->operation = ApiLogConnectionOperation::Created->value;
         $f = $this->createCall(datetime: $now->modify('+30 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
         $old = $this->createCall(datetime: $now->modify('-32 days'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
         $this->insertApiLogs($a, $b, $c, $d, $e, $f, $old);
-        $this->idsByLabel = ['a' => $a->id, 'b' => $b->id, 'c' => $c->id, 'd' => $d->id, 'e' => $e->id, 'f' => $f->id];
+        $this->idsByLabel = ['a' => $a->id, 'b' => $b->id, 'c' => $c->id, 'd' => $d->id, 'e' => $e->id];
     }
 
     private function createCall(
@@ -368,18 +371,11 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         ?string $ip,
         ?int $userId = null,
         ?McpConnection $connection = null,
-        bool $write = false,
-        ?int $durationMs = null,
-        ?int $responseBytes = null,
         ApiLogOutcome $outcome = ApiLogOutcome::Ok,
-        ?string $contextId = null,
     ): ApiLog {
-        $apiLog = $this->createApiLog(datetime: $datetime, outcome: $outcome, userId: $userId, connection: $connection, contextId: $contextId);
+        $apiLog = $this->createApiLog(datetime: $datetime, outcome: $outcome, userId: $userId, connection: $connection);
         $apiLog->operation = self::TOOL_A;
         $apiLog->ip = $ip;
-        $apiLog->write = $write;
-        $apiLog->durationMs = $durationMs;
-        $apiLog->responseBytes = $responseBytes;
 
         return $apiLog;
     }
@@ -391,7 +387,6 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         string $userAgent,
         ?int $userId = null,
         ?McpConnection $connection = null,
-        ?string $contextId = null,
     ): ApiLog {
         $apiLog = $this->createApiLog(
             datetime: $datetime,
@@ -399,7 +394,6 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
             outcome: ApiLogOutcome::Unauthenticated,
             userId: $userId,
             connection: $connection,
-            contextId: $contextId,
         );
         $apiLog->ip = $ip;
         $apiLog->failureReason = $reason;

@@ -26,9 +26,6 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
     private const string EXTENSION_ALIAS = 'anzu_systems_common';
     private const string APP_REDIS_ID = 'app.redis';
     private const string CACHE_POOL_ID = 'example.cache';
-    private const string LOG_TRANSPORT = 'log';
-    private const string MONGO_URI = 'mongodb://localhost:27017';
-    private const string MONGO_DATABASE = 'logs';
 
     public function testDeleteDependencyProvidersReachTheDeleteGuardByEntityClass(): void
     {
@@ -82,12 +79,12 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         $this->buildContainer(mcp: ['log_tools_permission' => null]);
     }
 
-    private function buildContainer(array $rateLimiter = [], array $mcp = [], array $apiLog = [], bool $logsEnabled = true): ContainerBuilder
+    private function buildContainer(array $rateLimiter = [], array $mcp = []): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
         $container->registerExtension($this->createMcpExtension());
-        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig(rateLimiter: $rateLimiter, mcp: $mcp, apiLog: $apiLog, logsEnabled: $logsEnabled));
+        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig(rateLimiter: $rateLimiter, mcp: $mcp));
 
         $extension = new AnzuSystemsCommonExtension();
         $extension->prepend($container);
@@ -96,13 +93,13 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         return $container;
     }
 
-    private function createConfig(array $rateLimiter, array $mcp, array $apiLog, bool $logsEnabled): array
+    private function createConfig(array $rateLimiter, array $mcp): array
     {
         $mongo = [
-            'uri' => self::MONGO_URI,
+            'uri' => 'mongodb://localhost:27017',
             'username' => 'anzu',
             'password' => 'anzu',
-            'database' => self::MONGO_DATABASE,
+            'database' => 'logs',
         ];
 
         return [
@@ -110,9 +107,8 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
                 'app_redis' => self::APP_REDIS_ID,
             ],
             'logs' => [
-                'enabled' => $logsEnabled,
                 'messenger_transport' => [
-                    'name' => self::LOG_TRANSPORT,
+                    'name' => 'log',
                     'dsn' => 'in-memory://',
                 ],
                 'journal' => [
@@ -129,7 +125,6 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
                 'log_tools_permission' => 'mcp_tool_searchAppLogs',
                 'rate_limiter' => $rateLimiter,
             ],
-            'api_log' => $apiLog,
         ];
     }
 

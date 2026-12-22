@@ -88,7 +88,7 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
         );
         $session = new Session(new InMemorySessionStore());
         $session->set(RequestMeta::class, $requestMeta);
-        $session->set('client_info', $handshakeClientInfo);
+        $session->set(self::SESSION_CLIENT_INFO, $handshakeClientInfo);
         $toolArguments = ['level' => self::LEVEL, 'limit' => self::LIMIT];
 
         $handler->handle(
@@ -297,7 +297,7 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
             apiLogEnabled: true,
         );
         $session = new Session(new InMemorySessionStore());
-        $session->set('client_info', ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION]);
+        $session->set(self::SESSION_CLIENT_INFO, ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION]);
         $toolArguments = ['level' => self::LEVEL, 'limit' => self::LIMIT];
 
         $handler->handle(

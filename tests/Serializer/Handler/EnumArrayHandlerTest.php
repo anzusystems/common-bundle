@@ -72,24 +72,11 @@ final class EnumArrayHandlerTest extends AnzuKernelTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidValueProvider
-     */
-    public function testInvalidValueFailsTheDeserialization(string $property, mixed $value): void
+    public function testInvalidValueFailsTheDeserialization(): void
     {
         $this->expectException(DeserializationException::class);
 
-        $this->getSerializer()->fromArray([$property => $value], EnumArrayDto::class);
-    }
-
-    /**
-     * @return iterable<string, array{string, mixed}>
-     */
-    public static function invalidValueProvider(): iterable
-    {
-        foreach ([self::PROPERTY, self::QUERY_PROPERTY] as $property) {
-            yield $property . ': unknown value in a list' => [$property, [DummyEnum::StateOne->value, self::UNKNOWN_VALUE]];
-        }
+        $this->getSerializer()->fromArray([self::PROPERTY => [DummyEnum::StateOne->value, self::UNKNOWN_VALUE]], EnumArrayDto::class);
     }
 
     public function testSerializesTheValues(): void

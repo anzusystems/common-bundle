@@ -94,7 +94,7 @@ final class McpToolReferenceHandlerWritePreviewTest extends AbstractMcpToolRefer
 
     public function testPreviewExceptionIsTheToolError(): void
     {
-        $handler = $this->createWriteHandler(previewException: new AccessDeniedException(), toolErrorExceptions: []);
+        $handler = $this->createWriteHandler(previewException: new AccessDeniedException());
 
         $result = $this->callWriteTool($handler, $this->createModernArguments());
 
