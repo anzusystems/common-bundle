@@ -6,7 +6,7 @@ namespace AnzuSystems\CommonBundle\Command;
 
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
-use AnzuSystems\CommonBundle\Log\Model\ApiLog;
+use AnzuSystems\CommonBundle\Exception\InvalidApiUsageRangeException;
 use AnzuSystems\Contracts\AnzuApp;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -68,14 +68,23 @@ final class ProcessApiUsageCommand extends Command
         }
         $firstDay = $this->createDay($from);
         $lastDay = $this->createDay($to);
-        if (null === $firstDay || null === $lastDay || false === $this->isRangeInApiLog(firstDay: $firstDay, lastDay: $lastDay)) {
-            $io->error(self::ERROR_INVALID_RANGE);
-
-            return Command::INVALID;
+        if (null === $firstDay || null === $lastDay) {
+            return $this->refuseRange($io);
         }
-        $result = $this->apiUsageProcessFacade->processDays(firstDay: $firstDay, lastDay: $lastDay);
+        try {
+            $result = $this->apiUsageProcessFacade->processDays(firstDay: $firstDay, lastDay: $lastDay);
+        } catch (InvalidApiUsageRangeException) {
+            return $this->refuseRange($io);
+        }
 
         return $this->finish(io: $io, result: $result, failOnLocked: true, successMessage: $this->createRecomputedMessage($result));
+    }
+
+    private function refuseRange(SymfonyStyle $io): int
+    {
+        $io->error(self::ERROR_INVALID_RANGE);
+
+        return Command::INVALID;
     }
 
     private function finish(SymfonyStyle $io, ApiUsageProcessResult $result, bool $failOnLocked, string $successMessage): int
@@ -107,13 +116,5 @@ final class ProcessApiUsageCommand extends Command
         }
 
         return $day;
-    }
-
-    private function isRangeInApiLog(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): bool
-    {
-        $today = new DateTimeImmutable('today', new DateTimeZone(self::TIMEZONE_UTC));
-        $firstWholeDay = $today->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS - 1));
-
-        return $firstDay >= $firstWholeDay && $lastDay >= $firstDay && $lastDay <= $today;
     }
 }

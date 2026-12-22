@@ -8,6 +8,7 @@ use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
+use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
 use MongoDB\Database;
 use MongoDB\Model\IndexInfo;
 use Symfony\Component\Console\Command\Command;
@@ -15,6 +16,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
 {
+    use ApiLogTestTrait;
+
     private const string COLLECTION = 'apiLogsCommandTest';
     private const int OTHER_TTL_SECONDS = 60;
     private const string EXPIRE_AFTER_SECONDS = 'expireAfterSeconds';
@@ -23,7 +26,7 @@ final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
 
     protected function setUp(): void
     {
-        $this->database = self::getContainer()->get('anzu_mongo_api_log_database');
+        $this->database = $this->getApiLogDatabase();
         $this->database->dropCollection(self::COLLECTION);
     }
 

@@ -600,29 +600,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
     private function loadApiLog(ContainerBuilder $container): void
     {
         $mongo = $this->resolveMongoFromJournal($this->processedConfig['api_log']['mongo']);
-
-        $clientDefinition = new Definition(MongoDB\Client::class);
-        $clientDefinition->setArgument('$uri', $mongo['uri']);
-        $clientDefinition->setArgument('$uriOptions', [
-            'username' => $mongo['username'],
-            'password' => $mongo['password'],
-            'ssl' => $mongo['ssl'],
-        ]);
-        $container->setDefinition('anzu_mongo_api_log_client', $clientDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_client', type: MongoDB\Client::class, name: '$apiLogClient');
-
-        $databaseDefinition = new Definition(MongoDB\Database::class);
-        $databaseDefinition->setFactory([new Reference('anzu_mongo_api_log_client'), 'selectDatabase']);
-        $databaseDefinition->setArgument('$databaseName', $mongo['database']);
-        $container->setDefinition('anzu_mongo_api_log_database', $databaseDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_database', type: MongoDB\Database::class, name: '$apiLogDatabase');
-
-        $collectionDefinition = new Definition(MongoDB\Collection::class);
-        $collectionDefinition->setFactory([new Reference('anzu_mongo_api_log_client'), 'selectCollection']);
-        $collectionDefinition->setArgument('$databaseName', $mongo['database']);
-        $collectionDefinition->setArgument('$collectionName', $mongo['collection']);
-        $container->setDefinition('anzu_mongo_api_log_collection', $collectionDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_api_log_collection', type: MongoDB\Collection::class, name: '$apiLogCollection');
+        $this->registerLogMongoServices(container: $container, logName: 'api', mongo: $mongo);
 
         $container
             ->getDefinition(CreateApiLogCollectionCommand::class)
@@ -739,28 +717,7 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ->addTag(AnzuSystemsCommonBundle::TAG_MCP_DELETE_DEPENDENCY_PROVIDER);
 
         $mongo = $this->resolveMongoFromJournal($mcp['logs']['mongo']);
-        $clientDefinition = new Definition(MongoDB\Client::class);
-        $clientDefinition->setArgument('$uri', $mongo['uri']);
-        $clientDefinition->setArgument('$uriOptions', [
-            'username' => $mongo['username'],
-            'password' => $mongo['password'],
-            'ssl' => $mongo['ssl'],
-        ]);
-        $container->setDefinition('anzu_mongo_mcp_log_client', $clientDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_mcp_log_client', type: MongoDB\Client::class, name: '$mcpLogClient');
-
-        $databaseDefinition = new Definition(MongoDB\Database::class);
-        $databaseDefinition->setFactory([new Reference('anzu_mongo_mcp_log_client'), 'selectDatabase']);
-        $databaseDefinition->setArgument('$databaseName', $mongo['database']);
-        $container->setDefinition('anzu_mongo_mcp_log_database', $databaseDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_mcp_log_database', type: MongoDB\Database::class, name: '$mcpLogDatabase');
-
-        $collectionDefinition = new Definition(MongoDB\Collection::class);
-        $collectionDefinition->setFactory([new Reference('anzu_mongo_mcp_log_client'), 'selectCollection']);
-        $collectionDefinition->setArgument('$databaseName', $mongo['database']);
-        $collectionDefinition->setArgument('$collectionName', $mongo['collection']);
-        $container->setDefinition('anzu_mongo_mcp_log_collection', $collectionDefinition);
-        $container->registerAliasForArgument(id: 'anzu_mongo_mcp_log_collection', type: MongoDB\Collection::class, name: '$mcpLogCollection');
+        $this->registerLogMongoServices(container: $container, logName: 'mcp', mongo: $mongo);
 
         $container->setParameter(McpCompilerPass::SERVER_NAME_PARAM, $mcp['server_name']);
         $container->setParameter(AsMcpTool::LOG_TOOLS_PERMISSION_PARAM, $mcp['log_tools_permission']);
@@ -875,6 +832,35 @@ final class AnzuSystemsCommonExtension extends Extension implements PrependExten
             ...$collections->getValues(),
             new Reference('anzu_mongo_mcp_log_collection'),
         ]));
+    }
+
+    private function registerLogMongoServices(ContainerBuilder $container, string $logName, array $mongo): void
+    {
+        $clientId = sprintf('anzu_mongo_%s_log_client', $logName);
+        $clientDefinition = new Definition(MongoDB\Client::class);
+        $clientDefinition->setArgument('$uri', $mongo['uri']);
+        $clientDefinition->setArgument('$uriOptions', [
+            'username' => $mongo['username'],
+            'password' => $mongo['password'],
+            'ssl' => $mongo['ssl'],
+        ]);
+        $container->setDefinition($clientId, $clientDefinition);
+        $container->registerAliasForArgument(id: $clientId, type: MongoDB\Client::class, name: sprintf('$%sLogClient', $logName));
+
+        $databaseId = sprintf('anzu_mongo_%s_log_database', $logName);
+        $databaseDefinition = new Definition(MongoDB\Database::class);
+        $databaseDefinition->setFactory([new Reference($clientId), 'selectDatabase']);
+        $databaseDefinition->setArgument('$databaseName', $mongo['database']);
+        $container->setDefinition($databaseId, $databaseDefinition);
+        $container->registerAliasForArgument(id: $databaseId, type: MongoDB\Database::class, name: sprintf('$%sLogDatabase', $logName));
+
+        $collectionId = sprintf('anzu_mongo_%s_log_collection', $logName);
+        $collectionDefinition = new Definition(MongoDB\Collection::class);
+        $collectionDefinition->setFactory([new Reference($clientId), 'selectCollection']);
+        $collectionDefinition->setArgument('$databaseName', $mongo['database']);
+        $collectionDefinition->setArgument('$collectionName', $mongo['collection']);
+        $container->setDefinition($collectionId, $collectionDefinition);
+        $container->registerAliasForArgument(id: $collectionId, type: MongoDB\Collection::class, name: sprintf('$%sLogCollection', $logName));
     }
 
     private function resolveMongoFromJournal(array $mongo): array

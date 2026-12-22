@@ -11,6 +11,8 @@ use MongoDB\BSON\UTCDateTime;
 final class MongoHelper
 {
     public const string FIELD_ID = '_id';
+    // The driver takes the time of an _id, PHP takes the record datetime, so the _id may be slightly older.
+    public const string ID_LOWER_BOUND_SLACK = '-1 minute';
     public const int SORT_ASC = 1;
     public const int SORT_DESC = -1;
     public const int NAMESPACE_EXISTS_ERROR_CODE = 48;

@@ -26,4 +26,15 @@ final readonly class McpConnection
     {
         return ApiLogCredential::createKey(type: $this->authMethod, id: $this->id);
     }
+
+    /**
+     * @return array{credentialType: string, credentialId: int}
+     */
+    public function toLogContext(): array
+    {
+        return [
+            'credentialType' => $this->authMethod->value,
+            'credentialId' => $this->id,
+        ];
+    }
 }

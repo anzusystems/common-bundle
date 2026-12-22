@@ -27,6 +27,8 @@ final readonly class ApiUsageTotals
         #[Serialize]
         public int $unknownTokenFailures = 0,
         #[Serialize]
+        public int $expiredTokenFailures = 0,
+        #[Serialize]
         public int $activeUsers = 0,
         #[Serialize]
         public int $activeConnections = 0,

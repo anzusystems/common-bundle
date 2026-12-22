@@ -13,7 +13,9 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessedHours;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
+use AnzuSystems\CommonBundle\Exception\InvalidApiUsageRangeException;
 use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
+use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -63,8 +65,14 @@ final readonly class ApiUsageProcessFacade
         }
     }
 
+    /**
+     * @throws InvalidApiUsageRangeException
+     */
     public function processDays(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): ApiUsageProcessResult
     {
+        if (false === $this->isRangeInApiLog(firstDay: $firstDay, lastDay: $lastDay)) {
+            throw new InvalidApiUsageRangeException();
+        }
         try {
             return $this->replaceDays(firstDay: $firstDay, lastDay: $lastDay);
         } finally {
@@ -89,6 +97,14 @@ final readonly class ApiUsageProcessFacade
         } finally {
             $this->apiUsageProcessLock->release();
         }
+    }
+
+    private function isRangeInApiLog(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): bool
+    {
+        $today = $this->createStartOfToday();
+        $firstWholeDay = $today->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS - 1));
+
+        return $firstDay >= $firstWholeDay && $lastDay >= $firstDay && $lastDay <= $today;
     }
 
     private function replaceDays(DateTimeImmutable $firstDay, DateTimeImmutable $lastDay): ApiUsageProcessResult

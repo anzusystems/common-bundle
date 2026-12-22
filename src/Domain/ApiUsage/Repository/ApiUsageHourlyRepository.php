@@ -63,6 +63,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     private const string FIELD_LIMITED = 'limited';
     private const string FIELD_AUTH_FAILURES = 'authFailures';
     private const string FIELD_UNKNOWN_TOKEN_FAILURES = 'unknownTokenFailures';
+    private const string FIELD_EXPIRED_TOKEN_FAILURES = 'expiredTokenFailures';
     private const string FIELD_DURATION_MS_MAX = 'durationMsMax';
     private const string FIELD_DURATION_MS_SUM = 'durationMsSum';
     private const string FIELD_BREAKDOWN = 'breakdown';
@@ -223,6 +224,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             limited: (int) $totals[self::FIELD_LIMITED],
             authFailures: (int) $totals[self::FIELD_AUTH_FAILURES],
             unknownTokenFailures: (int) $totals[self::FIELD_UNKNOWN_TOKEN_FAILURES],
+            expiredTokenFailures: (int) $totals[self::FIELD_EXPIRED_TOKEN_FAILURES],
             activeUsers: (int) $totals[self::RESULT_ACTIVE_USERS],
             activeConnections: $activeOAuthConnections + $activePersonalAccessTokens,
             activeOAuthConnections: $activeOAuthConnections,

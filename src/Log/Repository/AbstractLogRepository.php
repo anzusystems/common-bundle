@@ -25,7 +25,6 @@ abstract class AbstractLogRepository extends AbstractAnzuMongoRepository
     protected const string MONGO_EXISTS = '$exists';
 
     private const int LIMIT_MIN = 1;
-    private const string ID_LOWER_BOUND_SLACK = '-1 minute';
     private const string ID_UPPER_BOUND_SLACK = '+1 day';
 
     /**
@@ -39,7 +38,7 @@ abstract class AbstractLogRepository extends AbstractAnzuMongoRepository
                 self::MONGO_GTE => new UTCDateTime($from),
             ],
             MongoHelper::FIELD_ID => [
-                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(self::ID_LOWER_BOUND_SLACK)),
+                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(MongoHelper::ID_LOWER_BOUND_SLACK)),
             ],
         ], $limit);
     }
@@ -79,7 +78,7 @@ abstract class AbstractLogRepository extends AbstractAnzuMongoRepository
                 self::MONGO_LTE => new UTCDateTime($until),
             ],
             MongoHelper::FIELD_ID => [
-                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(self::ID_LOWER_BOUND_SLACK)),
+                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(MongoHelper::ID_LOWER_BOUND_SLACK)),
                 self::MONGO_LTE => MongoHelper::maxObjectIdFor($until->modify(self::ID_UPPER_BOUND_SLACK)),
             ],
         ];

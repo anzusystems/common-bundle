@@ -33,9 +33,10 @@ trait ApiLogTestTrait
         ?McpConnection $connection = null,
         ApiLogChannel $channel = ApiLogChannel::Mcp,
         ?string $contextId = null,
+        ?DateTimeImmutable $idDatetime = null,
     ): ApiLog {
         $apiLog = new ApiLog(
-            id: sprintf(self::OBJECT_ID_FORMAT, $datetime->getTimestamp(), random_bytes(8) |> bin2hex(...)),
+            id: sprintf(self::OBJECT_ID_FORMAT, ($idDatetime ?? $datetime)->getTimestamp(), random_bytes(8) |> bin2hex(...)),
             datetime: $datetime,
             channel: $channel,
             event: $event,

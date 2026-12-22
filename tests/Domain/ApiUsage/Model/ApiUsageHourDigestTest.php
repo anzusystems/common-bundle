@@ -20,7 +20,7 @@ final class ApiUsageHourDigestTest extends AnzuKernelTestCase
 {
     private const string HOUR = '2026-11-10 05:00:00';
     private const string TIMEZONE_UTC = 'UTC';
-    private const int ALL_COUNTERS = 511;
+    private const int ALL_COUNTERS = 1_023;
 
     public function testDigestOfTheRowsEqualsTheDigestOfTheDatabase(): void
     {
@@ -43,7 +43,8 @@ final class ApiUsageHourDigestTest extends AnzuKernelTestCase
             ->setLimited(32)
             ->setAuthFailures(64)
             ->setUnknownTokenFailures(128)
-            ->setDistinctIps(256)
+            ->setExpiredTokenFailures(256)
+            ->setDistinctIps(512)
             ->setLastSeenAt($hour->modify('+10 minutes'));
         /** @var Collection<int, AbstractApiUsageHourly> $rows */
         $rows = new ArrayCollection([$row]);

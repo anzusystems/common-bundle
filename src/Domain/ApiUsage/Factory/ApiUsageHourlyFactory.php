@@ -18,6 +18,8 @@ final readonly class ApiUsageHourlyFactory
 {
     // Values of the auth bundle McpTokenFailureReason, which this bundle cannot see; its test compares them.
     public const string MISSING_TOKEN_FAILURE_REASON = 'missingToken';
+    public const string EXPIRED_TOKEN_FAILURE_REASON = 'expired';
+    public const string INVALID_SECRET_FAILURE_REASON = 'invalidSecret';
     public const array UNKNOWN_TOKEN_FAILURE_REASONS = ['malformedToken', 'unknownToken', 'legacyTokenRejected'];
 
     /**
@@ -74,6 +76,10 @@ final readonly class ApiUsageHourlyFactory
                 group: $group,
                 isCounted: static fn (string $reason): bool => in_array(needle: $reason, haystack: self::UNKNOWN_TOKEN_FAILURE_REASONS, strict: true),
             ))
+            ->setExpiredTokenFailures($this->sumFailureReasons(
+                group: $group,
+                isCounted: static fn (string $reason): bool => self::EXPIRED_TOKEN_FAILURE_REASON === $reason,
+            ))
             ->setDistinctIps($group->distinctIps)
             ->setDurationMsSum($group->durationMsSum)
             ->setDurationMsMax($group->durationMsMax)
@@ -122,12 +128,6 @@ final readonly class ApiUsageHourlyFactory
      */
     private function createTopValueCounts(array $valueCounts, int $limit): array
     {
-        usort(
-            $valueCounts,
-            static fn (ApiLogValueCount $first, ApiLogValueCount $second): int => [$second->count, (string) $first->value]
-                <=> [$first->count, (string) $second->value],
-        );
-
         return array_map(
             static fn (ApiLogValueCount $valueCount): ApiUsageValueCount => new ApiUsageValueCount(
                 value: null === $valueCount->value ? null : (string) $valueCount->value,

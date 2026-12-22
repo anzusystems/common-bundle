@@ -39,6 +39,7 @@ final class StrictToolArgumentsRequestHandlerTest extends TestCase
     private const string ALLOWED_ARGUMENT = 'title';
     private const string ALLOWED_VALUE = 'x';
     private const string UNKNOWN_ARGUMENT = 'nonsense';
+    private const string UNKNOWN_VALUE = 'a secret';
     private const string PERMISSION = 'example_read';
     private const int USER_ID = 7;
 
@@ -51,7 +52,7 @@ final class StrictToolArgumentsRequestHandlerTest extends TestCase
     public function testUnknownArgumentOfAGrantedToolListsTheAllowedOnesAndIsLogged(): void
     {
         $handler = $this->createHandler(toolGranted: true);
-        $request = $this->createRequest([self::UNKNOWN_ARGUMENT => 'a secret', self::ALLOWED_ARGUMENT => self::ALLOWED_VALUE]);
+        $request = $this->createRequest([self::UNKNOWN_ARGUMENT => self::UNKNOWN_VALUE, self::ALLOWED_ARGUMENT => self::ALLOWED_VALUE]);
 
         self::assertTrue($handler->supports($request));
         $response = $handler->handle($request, new Session(new InMemorySessionStore()));
@@ -73,7 +74,7 @@ final class StrictToolArgumentsRequestHandlerTest extends TestCase
     public function testUnknownArgumentIsSentToTheApiLogWithoutItsValue(): void
     {
         $handler = $this->createHandler(toolGranted: true, apiLogEnabled: true);
-        $request = $this->createRequest([self::UNKNOWN_ARGUMENT => 'a secret', self::ALLOWED_ARGUMENT => self::ALLOWED_VALUE]);
+        $request = $this->createRequest([self::UNKNOWN_ARGUMENT => self::UNKNOWN_VALUE, self::ALLOWED_ARGUMENT => self::ALLOWED_VALUE]);
 
         $response = $handler->handle($request, new Session(new InMemorySessionStore()));
 

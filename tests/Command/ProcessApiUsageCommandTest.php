@@ -12,6 +12,7 @@ use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
+use AnzuSystems\CommonBundle\Exception\InvalidApiUsageRangeException;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogConnectionOperation;
@@ -236,6 +237,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             $this->createAuthFailure($at(12), 'revokedToken'),
             $this->createAuthFailure($at(13), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             $this->createConnectionEvent($at(14), $newName),
+            $this->createAuthFailure($at(15), ApiUsageHourlyFactory::EXPIRED_TOKEN_FAILURE_REASON),
             $this->createAuthFailure($hour->modify('-1 hour +1 minute'), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             ...$this->createBreakdownRecords($at(20)),
         ];
@@ -247,7 +249,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertCount(4, $rows);
         $toolRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: self::TOOL_A);
         self::assertSame(
-            [5, 1, 1, 1, 1, 1, 0, 0, 2, 45, 30, 150, 'Token new'],
+            [5, 1, 1, 1, 1, 1, 0, 0, 0, 2, 45, 30, 150, 'Token new'],
             [
                 $toolRow->getCalls(),
                 $toolRow->getWrites(),
@@ -257,6 +259,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 $toolRow->getLimited(),
                 $toolRow->getAuthFailures(),
                 $toolRow->getUnknownTokenFailures(),
+                $toolRow->getExpiredTokenFailures(),
                 $toolRow->getDistinctIps(),
                 $toolRow->getDurationMsSum(),
                 $toolRow->getDurationMsMax(),
@@ -270,7 +273,10 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertSame([0, 1, 1], [$rejectedRow->getCalls(), $rejectedRow->getDenied(), $rejectedRow->getLimited()]);
 
         $authFailureRow = $this->findRow(rows: $rows, subjectId: null, operation: null);
-        self::assertSame([4, 3], [$authFailureRow->getAuthFailures(), $authFailureRow->getUnknownTokenFailures()]);
+        self::assertSame(
+            [5, 3, 1],
+            [$authFailureRow->getAuthFailures(), $authFailureRow->getUnknownTokenFailures(), $authFailureRow->getExpiredTokenFailures()],
+        );
         self::assertSame($hour->format(self::HOUR_FORMAT), $authFailureRow->getHour()->format(self::HOUR_FORMAT));
 
         $breakdown = $this->readBreakdown($this->findRow(rows: $rows, subjectId: self::OTHER_USER_ID, operation: self::TOOL_B));
@@ -341,6 +347,23 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         $result = $facade->processYesterday();
 
         self::assertEquals(new ApiUsageProcessResult(locked: false, hourlyRows: 0), $result);
+        self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
+    }
+
+    public function testFacadeKeepsTheHoursOfADayTheApiLogNoLongerHoldsWhole(): void
+    {
+        $day = $this->createAnchor(self::ANCHOR_DAY)->modify(sprintf('-%d days', ApiLog::RETENTION_DAYS));
+        $kept = $this->persistRow($day);
+        $facade = self::getContainer()->get(ApiUsageProcessFacade::class . '.withoutRetention');
+        self::assertInstanceOf(ApiUsageProcessFacade::class, $facade);
+
+        try {
+            $facade->processDays(firstDay: $day, lastDay: $day);
+            self::fail('The range must be refused.');
+        } catch (InvalidApiUsageRangeException $exception) {
+            self::assertSame(InvalidApiUsageRangeException::ERROR_MESSAGE, $exception->getMessage());
+        }
+
         self::assertSame([$kept], array_map(static fn (AbstractApiUsageHourly $row): ?int => $row->getId(), $this->findRows()));
     }
 

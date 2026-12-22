@@ -24,6 +24,13 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
 {
     private const string FROM = '2026-12-01T10:00:00.000000Z';
     private const string TO = '2026-12-02T10:00:00.000000Z';
+    private const string TOOL_A = 'tool_a';
+    private const string TOKEN_A = 'Token A';
+    private const string IP = '10.0.0.1';
+    private const string CONTEXT_A = 'context-a';
+    private const string CONTEXT_B = 'context-b';
+    private const string UNKNOWN_TOKEN = 'unknownToken';
+    private const string REVOKED_TOKEN = 'revokedToken';
 
     /**
      * @dataProvider callFilterClassProvider
@@ -71,12 +78,12 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
                 'userId' => '3',
                 'credentialType' => McpAuthMethod::PersonalAccessToken->value,
                 'credentialId' => '20',
-                'credentialName' => 'Token A',
-                'operation' => 'tool_a',
-                'ip' => '10.0.0.1',
+                'credentialName' => self::TOKEN_A,
+                'operation' => self::TOOL_A,
+                'ip' => self::IP,
                 'outcomes' => implode(',', [ApiLogOutcome::Ok->value, ApiLogOutcome::Error->value]),
                 'events' => ApiLogEvent::ToolCall->value,
-                'contextIds' => 'context-a,context-b',
+                'contextIds' => implode(',', [self::CONTEXT_A, self::CONTEXT_B]),
                 'limit' => '5',
                 'offset' => '10',
             ],
@@ -89,12 +96,12 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
         self::assertSame(3, $filter->userId);
         self::assertSame(McpAuthMethod::PersonalAccessToken, $filter->credentialType);
         self::assertSame(20, $filter->credentialId);
-        self::assertSame('Token A', $filter->credentialName);
-        self::assertSame('tool_a', $filter->operation);
-        self::assertSame('10.0.0.1', $filter->ip);
+        self::assertSame(self::TOKEN_A, $filter->credentialName);
+        self::assertSame(self::TOOL_A, $filter->operation);
+        self::assertSame(self::IP, $filter->ip);
         self::assertSame([ApiLogOutcome::Ok, ApiLogOutcome::Error], $filter->outcomes);
         self::assertSame([ApiLogEvent::ToolCall], $filter->events);
-        self::assertSame(['context-a', 'context-b'], $filter->contextIds);
+        self::assertSame([self::CONTEXT_A, self::CONTEXT_B], $filter->contextIds);
         self::assertSame(5, $filter->limit);
         self::assertSame(10, $filter->offset);
     }
@@ -105,7 +112,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
             query: [
                 'userId' => '3',
                 'order' => ['_id' => 'asc'],
-                'filter_eq' => ['operation' => 'tool_a'],
+                'filter_eq' => ['operation' => self::TOOL_A],
             ],
             filterClass: ApiLogMyCallFilter::class,
         );
@@ -199,7 +206,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
             query: [
                 'from' => self::FROM,
                 'to' => self::TO,
-                'failureReasons' => 'unknownToken,revokedToken',
+                'failureReasons' => implode(',', [self::UNKNOWN_TOKEN, self::REVOKED_TOKEN]),
                 'limit' => '50',
                 'offset' => '20',
             ],
@@ -208,7 +215,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
 
         self::assertEquals(new DateTimeImmutable(self::FROM), $filter->from);
         self::assertEquals(new DateTimeImmutable(self::TO), $filter->to);
-        self::assertSame(['unknownToken', 'revokedToken'], $filter->failureReasons);
+        self::assertSame([self::UNKNOWN_TOKEN, self::REVOKED_TOKEN], $filter->failureReasons);
         self::assertSame(50, $filter->limit);
         self::assertSame(20, $filter->offset);
     }

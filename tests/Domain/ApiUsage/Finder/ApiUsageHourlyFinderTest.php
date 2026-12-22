@@ -87,6 +87,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
             $totals->limited,
             $totals->authFailures,
             $totals->unknownTokenFailures,
+            $totals->expiredTokenFailures,
             $totals->activeUsers,
             $totals->activeConnections,
             $totals->activeOAuthConnections,
@@ -102,12 +103,12 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
     public static function totalsDataProvider(): array
     {
         return [
-            'no filter' => [[], false, [5, 1, 6, 1, 2, 7, 4, 3, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
-            'user' => [['userId' => self::USER_ONE], false, [3, 1, 6, 1, 2, 0, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
-            'credential type' => [['credentialType' => McpAuthMethod::OAuth], false, [2, 0, 0, 0, 2, 7, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
-            'connection' => [['credentialType' => McpAuthMethod::OAuth, 'credentialId' => 21], false, [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, null, null]],
-            'credential name' => [['credentialName' => self::CLIENT_B], false, [2, 0, 0, 0, 2, 7, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
-            'range without rows' => [[], true, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
+            'no filter' => [[], false, [5, 1, 6, 1, 2, 7, 6, 3, 2, 2, 2, 1, 1, '2026-11-10 06:10', self::CLIENT_B]],
+            'user' => [['userId' => self::USER_ONE], false, [3, 1, 6, 1, 2, 0, 0, 0, 0, 1, 1, 0, 1, '2026-11-10 05:10', self::TOKEN_A]],
+            'credential type' => [['credentialType' => McpAuthMethod::OAuth], false, [2, 0, 0, 0, 2, 7, 0, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
+            'connection' => [['credentialType' => McpAuthMethod::OAuth, 'credentialId' => 21], false, [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
+            'credential name' => [['credentialName' => self::CLIENT_B], false, [2, 0, 0, 0, 2, 7, 0, 0, 0, 1, 1, 1, 0, '2026-11-10 06:10', self::CLIENT_B]],
+            'range without rows' => [[], true, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null]],
         ];
     }
 
@@ -358,7 +359,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         $this->insertRow(hour: $this->createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3, writes: 1, confirmations: 6, errors: 1);
         $this->insertRow(hour: $this->createHour(6), userId: self::USER_TWO, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_B, calls: 2, limited: 7);
         $this->insertRow(hour: $this->createHour(7), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 21, credentialName: self::CLIENT_B, operation: null, denied: 2);
-        $this->insertRow(hour: $this->createHour(8), authFailures: 4, unknownTokenFailures: 3);
+        $this->insertRow(hour: $this->createHour(8), authFailures: 6, unknownTokenFailures: 3, expiredTokenFailures: 2);
     }
 
     /**
@@ -381,6 +382,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         int $limited = 0,
         int $authFailures = 0,
         int $unknownTokenFailures = 0,
+        int $expiredTokenFailures = 0,
         int $durationMsSum = 0,
         int $durationMsMax = 0,
         array $countries = [],
@@ -409,6 +411,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
             ->setLimited($limited)
             ->setAuthFailures($authFailures)
             ->setUnknownTokenFailures($unknownTokenFailures)
+            ->setExpiredTokenFailures($expiredTokenFailures)
             ->setDurationMsSum($durationMsSum)
             ->setDurationMsMax($durationMsMax)
             ->setBreakdown($breakdown)

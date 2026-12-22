@@ -14,7 +14,7 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 |---|---|
 | `hour` | start of the UTC hour |
 | `channel` | `ApiLogChannel` |
-| `subjectType`, `subjectId` | the owner (`user`); `null` for a rejected authentication without a known token |
+| `subjectType`, `subjectId` | the owner (`user`); `null` for a rejected authentication without a known token and for a 403 or 429 without a user |
 | `credentialType`, `credentialId` | the connection (`McpAuthMethod` and its id) |
 | `operation` | the tool; `null` for rows without a tool |
 | `credentialName`, `credentialClientId`, `clientName` | from the newest record of the hour |
@@ -24,6 +24,7 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 | `errors`, `denied`, `limited` | tool calls by `outcome` (`error`, `denied`, `limited`) and `accessDenied` / `rateLimited` records |
 | `authFailures` | `authFailure` records except `missingToken` |
 | `unknownTokenFailures` | `authFailure` records with `malformedToken`, `unknownToken` or `legacyTokenRejected` |
+| `expiredTokenFailures` | `authFailure` records with `expired`; `authFailures` counts them too |
 | `distinctIps` | distinct IP addresses of the hour, without `connection` records |
 | `durationMsSum`, `durationMsMax`, `responseBytesSum` | of the tool calls |
 | `breakdown` | JSON of `ApiUsageBreakdown` |
@@ -38,6 +39,9 @@ send a rejected token.
 A key whose counters are all zero (only `connection` records, or only `missingToken`) gets no row
 (`AbstractApiUsageHourly::hasCounts()`). An hour changed when its number of rows, the newest `lastSeenAt` or the sum of
 the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCounters()`) differs from the stored rows.
+
+`ApiLogFinder::findAuthFailureIpGroups()` leaves out `missingToken` like `authFailures`, unless `failureReasons` of the
+filter asks for it.
 
 ## Enabling
 
@@ -74,7 +78,11 @@ the counters in `AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS` (`getDigestCount
    generate the migration with `doctrine:migrations:diff`. The `breakdown` column is plain `json`, the host registers
    nothing for it. `credentialName` has the collation `utf8mb4_bin`, so `Cursor` and `cursor` are two clients in every
    statistic; check that the migration has it.
-4. The reading queries use `JSON_TABLE`, so the database is MySQL 8.
+4. The reading queries use `JSON_TABLE`, so the database is MySQL 8. The recompute and `ApiLogFinder` aggregate the API
+   log with `$topN`, so MongoDB is 5.2 or newer.
+5. Run PHP in UTC (`date.timezone = UTC`), in the web application and in the console. The recompute stores UTC hours, but
+   Doctrine reads the `hour` column in the time zone of PHP: another zone shifts the hours of the statistics, and every
+   run rewrites the hours that did not change.
 
 ## Recompute
 
@@ -92,7 +100,8 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
 * `--from` and `--to`: whole UTC days, both included, from the first day that the API log still holds whole
   (`ApiLog::RETENTION_DAYS - 1`, 30 days back) to today. The day before it is already partly deleted, and its recompute
   would drop the hours without records from the summary. Use it to fill the summary after `api_log.enabled` was turned
-  on. It does not delete and does not call the detector.
+  on. It does not delete and does not call the detector. `ApiUsageProcessFacade::processDays()` checks the range and
+  throws `InvalidApiUsageRangeException` before it changes anything.
 * `--yesterday` together with `--from` or `--to`, `--to` before `--from` or after today, or `--from` older than 30 days
   is `INVALID`.
 

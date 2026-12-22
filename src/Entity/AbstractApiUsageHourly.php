@@ -34,6 +34,7 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
         'limited',
         'authFailures',
         'unknownTokenFailures',
+        'expiredTokenFailures',
     ];
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
@@ -90,6 +91,9 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
 
     #[ORM\Column(type: Types::INTEGER)]
     protected int $unknownTokenFailures = 0;
+
+    #[ORM\Column(type: Types::INTEGER)]
+    protected int $expiredTokenFailures = 0;
 
     #[ORM\Column(type: Types::INTEGER)]
     protected int $distinctIps = 0;
@@ -340,6 +344,18 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     public function setUnknownTokenFailures(int $unknownTokenFailures): static
     {
         $this->unknownTokenFailures = $unknownTokenFailures;
+
+        return $this;
+    }
+
+    public function getExpiredTokenFailures(): int
+    {
+        return $this->expiredTokenFailures;
+    }
+
+    public function setExpiredTokenFailures(int $expiredTokenFailures): static
+    {
+        $this->expiredTokenFailures = $expiredTokenFailures;
 
         return $this;
     }

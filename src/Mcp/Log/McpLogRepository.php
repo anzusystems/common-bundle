@@ -14,7 +14,6 @@ final readonly class McpLogRepository
 {
     private const string MONGO_GTE = '$gte';
     private const int LIMIT_MIN = 1;
-    private const string ID_LOWER_BOUND_SLACK = '-1 minute';
 
     public function __construct(
         private Collection $mcpLogCollection,
@@ -33,7 +32,7 @@ final readonly class McpLogRepository
                 self::MONGO_GTE => new UTCDateTime($from),
             ],
             MongoHelper::FIELD_ID => [
-                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(self::ID_LOWER_BOUND_SLACK)),
+                self::MONGO_GTE => MongoHelper::minObjectIdFor($from->modify(MongoHelper::ID_LOWER_BOUND_SLACK)),
             ],
         ], [
             'sort' => [

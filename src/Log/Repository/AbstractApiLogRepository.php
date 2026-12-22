@@ -38,7 +38,7 @@ abstract readonly class AbstractApiLogRepository
                 $untilIncluded ? Query::lte($until) : Query::lt($until),
             ),
             MongoHelper::FIELD_ID => Query::fieldQuery(
-                Query::gte(MongoHelper::minObjectIdFor($from)),
+                Query::gte(MongoHelper::minObjectIdFor($from->modify(MongoHelper::ID_LOWER_BOUND_SLACK))),
                 Query::lte(MongoHelper::maxObjectIdFor($until)),
             ),
         ];

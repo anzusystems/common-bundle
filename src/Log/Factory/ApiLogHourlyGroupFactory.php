@@ -49,7 +49,7 @@ final readonly class ApiLogHourlyGroupFactory
      * @param list<ApiLogValueCount> $asns
      * @param list<ApiLogValueCount> $userAgents
      * @param list<ApiLogValueCount> $ips
-     * @param list<ApiLogValueCount> $failureIps
+     * @param list<ApiLogValueCount> $invalidSecretIps
      */
     public function createHourlyGroup(
         array $group,
@@ -59,7 +59,7 @@ final readonly class ApiLogHourlyGroupFactory
         array $userAgents,
         array $ips,
         int $distinctIps,
-        array $failureIps,
+        array $invalidSecretIps,
     ): ApiLogHourlyGroup {
         /** @var array<string, mixed> $key */
         $key = $group[MongoHelper::FIELD_ID];
@@ -88,7 +88,7 @@ final readonly class ApiLogHourlyGroupFactory
             contextIds: $this->createContextIds($contextIds),
             distinctIps: $distinctIps,
             ips: $ips,
-            failureIps: $failureIps,
+            invalidSecretIps: $invalidSecretIps,
             countries: $countries,
             asns: $asns,
             userAgents: $userAgents,

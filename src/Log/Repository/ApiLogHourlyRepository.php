@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Log\Repository;
 
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Helper\MongoHelper;
 use AnzuSystems\CommonBundle\Log\Factory\ApiLogHourlyGroupFactory;
 use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
@@ -82,15 +83,18 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
             limit: ApiLogHourlyGroup::IPS_MAX,
             maxTimeMs: $maxTimeMs,
         );
-        $failureIps = $this->findHourlyValueCounts(
-            query: Query::query(...$authFailureQueries, ...[ApiLog::FIELD_IP => Query::ne(null)]),
+        $invalidSecretIps = $this->findHourlyValueCounts(
+            query: Query::query(...$authFailureQueries, ...[
+                ApiLog::FIELD_FAILURE_REASON => Query::eq(ApiUsageHourlyFactory::INVALID_SECRET_FAILURE_REASON),
+                ApiLog::FIELD_IP => Query::ne(null),
+            ]),
             field: ApiLog::FIELD_IP,
             limit: ApiLogHourlyGroup::IPS_MAX,
             maxTimeMs: $maxTimeMs,
         );
 
         return new ArrayCollection(array_map(
-            function (array $group) use ($failureReasons, $countries, $asns, $userAgents, $ips, $failureIps): ApiLogHourlyGroup {
+            function (array $group) use ($failureReasons, $countries, $asns, $userAgents, $ips, $invalidSecretIps): ApiLogHourlyGroup {
                 $groupKey = $this->createGroupKey($group[MongoHelper::FIELD_ID]);
                 $ipCounts = $ips[$groupKey] ?? null;
 
@@ -102,7 +106,7 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
                     userAgents: $this->createValueCounts($userAgents[$groupKey][self::RESULT_VALUES] ?? []),
                     ips: $this->createValueCounts($ipCounts[self::RESULT_VALUES] ?? []),
                     distinctIps: (int) ($ipCounts[self::RESULT_DISTINCT] ?? 0),
-                    failureIps: $this->createValueCounts($failureIps[$groupKey][self::RESULT_VALUES] ?? []),
+                    invalidSecretIps: $this->createValueCounts($invalidSecretIps[$groupKey][self::RESULT_VALUES] ?? []),
                 );
             },
             $groups,

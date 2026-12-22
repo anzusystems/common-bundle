@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Log\Repository;
 
 use AnzuSystems\CommonBundle\ApiFilter\ApiQueryMongo;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Factory\ApiUsageHourlyFactory;
 use AnzuSystems\CommonBundle\Helper\MongoHelper;
 use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
@@ -100,8 +101,10 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             ...$this->createFilterQueries([
                 ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure,
                 ApiLog::FIELD_CHANNEL => $filter->channel,
-                ApiLog::FIELD_FAILURE_REASON => $filter->failureReasons,
             ]),
+            ApiLog::FIELD_FAILURE_REASON => empty($filter->failureReasons)
+                ? Query::ne(ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON)
+                : Query::in($filter->failureReasons),
         ];
         $results = $this->aggregate(pipeline: new Pipeline(
             Stage::match(Query::query(...$queries, ...[ApiLog::FIELD_IP => Query::ne(null)])),

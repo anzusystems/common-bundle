@@ -997,7 +997,8 @@ summary. The filters in `Log\Model\Filter` are request DTOs a controller takes w
   returns only `toolCall`, `confirmation`, `rateLimited` and `accessDenied` records: all four without `events`, other
   requested events are dropped, and the list is empty when none is left. The other events of a user can hold the data of
   somebody else, e.g. the ID, IP and User-Agent of an admin who revoked the connection.
-* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`.
+* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`. Without `failureReasons` the
+  groups leave out `missingToken`, the first request of a client that is only about to connect.
 
 A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take
 `outcomes[]=ok&outcomes[]=error`, `contextIds` and `failureReasons` only the commas. An unknown enum value or date fails
