@@ -187,7 +187,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertStringContainsString('Recomputed 0 hourly API usage rows.', $this->normalizeDisplay($tester));
         self::assertSame($ids, $this->findRowIdsByHour());
 
-        $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +2 minutes')));
+        $this->insertApiLogs($this->createToolCall($hour->modify('-1 hour +30 seconds')));
         $tester = $this->executeCommand([]);
 
         self::assertStringContainsString('Recomputed 1 hourly API usage rows.', $this->normalizeDisplay($tester));

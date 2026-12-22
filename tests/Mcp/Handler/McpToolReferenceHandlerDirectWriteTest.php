@@ -95,7 +95,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
     }
 
     private function createDirectWriteHandler(
-        bool $writeGranted = true,
         RequestStack $requestStack = new RequestStack(),
         int $writeLimit = self::WRITE_LIMIT,
         ?Throwable $failure = null,
@@ -104,7 +103,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
             tool: new DirectWriteExampleTool($this->createToolHandler($failure)),
             toolErrorExceptions: [RuntimeException::class => self::BACKEND_ERROR_MESSAGE],
             readOnlyTool: false,
-            writeGranted: $writeGranted,
             requestStack: $requestStack,
             directWrite: true,
             rateLimiter: new RateLimiterFactory(

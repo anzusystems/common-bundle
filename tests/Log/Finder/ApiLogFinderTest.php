@@ -268,7 +268,13 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         );
         $rejected->country = self::COUNTRY_CZ;
         $rejected->asn = 64_500;
-        $this->insertApiLogs($call, $rejected, $revoked);
+        $created = $this->createApiLog(datetime: $hour, event: ApiLogEvent::Connection, userId: self::USER_HOURLY, connection: $connection);
+        $created->operation = ApiLogConnectionOperation::Created->value;
+        $created->country = self::COUNTRY_CZ;
+        $created->asn = 64_501;
+        $created->userAgent = self::USER_AGENT_PYTHON;
+        $created->ip = self::IP_THREE;
+        $this->insertApiLogs($created, $call, $rejected, $revoked);
 
         $groups = $this->finder->findHourlyGroups(from: $hour, until: $hour->modify('+1 hour'));
 
@@ -290,6 +296,9 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame([[], [], []], [$rejectedGroup->countries, $rejectedGroup->asns, $rejectedGroup->userAgents]);
         self::assertSame([[self::IP_TWO, 1], [self::IP_THREE, 1]], $this->toPairs($rejectedGroup->ips));
         self::assertSame([[self::IP_TWO, 1]], $this->toPairs($rejectedGroup->invalidSecretIps));
+
+        $createdGroup = $this->findGroup(groups: $groups, hour: $hour, userId: self::USER_HOURLY, operation: ApiLogConnectionOperation::Created->value);
+        self::assertSame([[], [], [], []], [$createdGroup->countries, $createdGroup->asns, $createdGroup->userAgents, $createdGroup->ips]);
     }
 
     public function testRecordWithAnIdOlderThanItsDatetimeIsInTheHourOfTheDatetime(): void

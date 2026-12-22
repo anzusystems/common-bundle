@@ -104,7 +104,7 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
                 ApiLog::FIELD_IP => Query::ne(null),
             ]),
             field: ApiLog::FIELD_IP,
-            limit: ApiLogHourlyGroup::IPS_MAX,
+            limit: ApiLogHourlyGroup::INVALID_SECRET_IPS_MAX,
             maxTimeMs: $maxTimeMs,
         );
 
