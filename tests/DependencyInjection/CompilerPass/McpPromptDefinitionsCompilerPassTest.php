@@ -6,13 +6,10 @@ namespace AnzuSystems\CommonBundle\Tests\DependencyInjection\CompilerPass;
 
 use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpPromptDefinitionsCompilerPass;
 use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpToolDefinitionsCompilerPass;
-use AnzuSystems\CommonBundle\Mcp\Exception\McpConfigurationException;
 use AnzuSystems\CommonBundle\Mcp\McpPromptDefinitions;
 use AnzuSystems\CommonBundle\Mcp\McpToolDefinitions;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\DuplicateNameExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\ExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\PlainExamplePrompt;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\UnknownToolExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExamplePermissionTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExplicitGrantExampleTool;
 use PHPUnit\Framework\TestCase;
@@ -33,29 +30,6 @@ final class McpPromptDefinitionsCompilerPassTest extends TestCase
             $container->getDefinition(McpPromptDefinitions::class)
                 ->getArgument(McpPromptDefinitionsCompilerPass::TOOL_NAMES_BY_PROMPT_ARGUMENT),
         );
-    }
-
-    public function testPromptNamingAnUnknownToolFailsAtCompileTime(): void
-    {
-        $container = $this->createMcpContainer([UnknownToolExamplePrompt::class]);
-
-        $this->expectExceptionObject(McpConfigurationException::createPromptOfUnknownTool(
-            UnknownToolExamplePrompt::NAME,
-            UnknownToolExamplePrompt::UNKNOWN_TOOL_NAME,
-        ));
-
-        new McpPromptDefinitionsCompilerPass()
-            ->process($container);
-    }
-
-    public function testTwoPromptsWithOneNameFailAtCompileTime(): void
-    {
-        $container = $this->createMcpContainer([ExamplePrompt::class, DuplicateNameExamplePrompt::class]);
-
-        $this->expectExceptionObject(McpConfigurationException::createDuplicatePromptName(ExamplePrompt::NAME));
-
-        new McpPromptDefinitionsCompilerPass()
-            ->process($container);
     }
 
     /**

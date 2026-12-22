@@ -52,3 +52,7 @@ anzu_systems_common:
                 password: '%env(ANZU_MONGODB_AUDIT_LOG_PASSWORD)%'
                 database: '%env(ANZU_MONGODB_AUDIT_LOG_DB)%'
                 ssl: '%env(bool:ANZU_MONGODB_AUDIT_LOG_SSL)%'
+    api_log:
+        enabled: true
+        usage_hourly_entity_class: AnzuSystems\CommonBundle\Tests\Data\Entity\ApiUsageHourly
+        usage_hourly_retention_days: 31

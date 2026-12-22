@@ -6,9 +6,15 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\DataFixtures\FixturesLoader;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageAnomalyDetectorInterface;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\ApiUsageProcessLock;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Finder\ApiUsageHourlyFinder;
+use AnzuSystems\CommonBundle\Domain\ApiUsage\Repository\ApiUsageHourlyRepository;
 use AnzuSystems\CommonBundle\Tests\AnzuTap\TestAnzuTapEditor;
 use AnzuSystems\CommonBundle\Tests\Data\Controller\DummyController;
 use AnzuSystems\CommonBundle\Tests\Data\Controller\JobController;
+use AnzuSystems\CommonBundle\Tests\Data\Domain\ApiUsage\RecordingApiUsageAnomalyDetector;
 use AnzuSystems\CommonBundle\Tests\Data\Domain\Job\Processor\JobUserDataDeleteProcessor;
 use AnzuSystems\CommonBundle\Tests\Data\Fixtures\ExampleFixtures;
 use AnzuSystems\CommonBundle\Tests\Data\Fixtures\UserFixtures;
@@ -76,6 +82,25 @@ return static function (ContainerConfigurator $configurator): void {
     ;
 
     $services->alias(FixturesLoader::class . '.test', FixturesLoader::class)
+        ->public()
+    ;
+
+    $services->alias(ApiUsageHourlyFinder::class . '.test', ApiUsageHourlyFinder::class)
+        ->public()
+    ;
+
+    $services->set(RecordingApiUsageAnomalyDetector::class)
+        ->arg('$apiUsageProcessLock', service(ApiUsageProcessLock::class))
+        ->arg('$apiUsageHourlyRepository', service(ApiUsageHourlyRepository::class))
+        ->arg('$testRedis', service('TestRedis'))
+        ->public()
+    ;
+
+    $services->alias(ApiUsageAnomalyDetectorInterface::class, RecordingApiUsageAnomalyDetector::class);
+
+    $services->set(ApiUsageProcessFacade::class . '.withoutRetention')
+        ->parent(ApiUsageProcessFacade::class)
+        ->arg('$usageHourlyRetentionDays', null)
         ->public()
     ;
 

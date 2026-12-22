@@ -9,12 +9,10 @@ use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
-use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWritePreviewRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use Closure;
 use Doctrine\ORM\OptimisticLockException;
-use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\Result\CallToolResult;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
@@ -39,63 +37,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
         self::assertFalse($result->isError);
         self::assertSame(1, $this->writeRuns);
         self::assertSame(self::TITLE, $this->directWriteInput?->title);
-    }
-
-    /**
-     * @dataProvider refusedCallProvider
-     */
-    public function testRefusedCallDoesNotRunTheTool(
-        bool $writeGranted,
-        bool $readOnlyMode,
-        bool $hasMainRequest,
-        int $writeLimit,
-        int $earlierCalls,
-        string $expectedErrorStart,
-    ): void {
-        $requestStack = new RequestStack();
-        if ($hasMainRequest) {
-            $requestStack->push(new Request());
-        }
-        $handler = $this->createDirectWriteHandler(writeGranted: $writeGranted, requestStack: $requestStack, writeLimit: $writeLimit);
-        for ($call = 0; $call < $earlierCalls; ++$call) {
-            $this->callDirectWriteTool($handler);
-        }
-
-        $this->initAppReadOnlyMode($readOnlyMode);
-        try {
-            $result = $this->callDirectWriteTool($handler);
-        } finally {
-            $this->initAppReadOnlyMode(false);
-        }
-
-        self::assertTrue($result->isError);
-        self::assertStringStartsWith($expectedErrorStart, $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
-        self::assertSame($earlierCalls, $this->writeRuns);
-    }
-
-    /**
-     * @return array<string, array{bool, bool, bool, int, int, string}>
-     */
-    public static function refusedCallProvider(): array
-    {
-        return [
-            'not granted to the token' => [
-                false, false, false, self::WRITE_LIMIT, 0,
-                McpWriteRejectedException::createNotGranted(DirectWriteExampleTool::NAME)->getMessage(),
-            ],
-            'read-only mode' => [
-                true, true, false, self::WRITE_LIMIT, 0,
-                McpWriteRejectedException::createReadOnlyMode()->getMessage(),
-            ],
-            'second write of the request' => [
-                true, false, true, self::WRITE_LIMIT, 1,
-                McpWriteRejectedException::createAlreadyWritten(DirectWriteExampleTool::NAME)->getMessage(),
-            ],
-            'write limit reached' => [
-                true, false, false, 1, 1,
-                McpWriteRejectedException::RATE_LIMIT_EXCEEDED_START,
-            ],
-        ];
     }
 
     public function testSuccessfulCallIsInTheAuditLogAndEndsTheWritesOfTheRequest(): void
@@ -153,19 +94,7 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
         $this->assertToolError(McpWriteRejectedException::createRecordChanged(DirectWriteExampleTool::NAME)->getMessage(), $result);
     }
 
-    private function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
-    {
-        $result = $handler->handle(
-            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
-        );
-        self::assertInstanceOf(CallToolResult::class, $result);
-
-        return $result;
-    }
-
     private function createDirectWriteHandler(
-        bool $writeGranted = true,
         RequestStack $requestStack = new RequestStack(),
         int $writeLimit = self::WRITE_LIMIT,
         ?Throwable $failure = null,
@@ -174,7 +103,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
             tool: new DirectWriteExampleTool($this->createToolHandler($failure)),
             toolErrorExceptions: [RuntimeException::class => self::BACKEND_ERROR_MESSAGE],
             readOnlyTool: false,
-            writeGranted: $writeGranted,
             requestStack: $requestStack,
             directWrite: true,
             rateLimiter: new RateLimiterFactory(

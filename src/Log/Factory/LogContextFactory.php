@@ -76,7 +76,7 @@ final class LogContextFactory
             ->setMethod($request->getMethod())
             ->setUserId((int) $this->userProvider->getCurrentUser()->getId())
             ->setParams($request->attributes->get('_route_params', []))
-            ->setContent((string) $request->getContent())
+            ->setContent($this->resolveContent($request))
             ->setIp((string) $request->getClientIp())
             ->setResponse((string) $response?->getContent())
             ->setHttpStatus((int) $response?->getStatusCode())
@@ -139,5 +139,14 @@ final class LogContextFactory
             ->setUserId((int) $this->userProvider->getCurrentUser()->getId())
             ->setIp((string) $request->getClientIp())
         ;
+    }
+
+    private function resolveContent(Request $request): string
+    {
+        if (true === $request->attributes->get(AuditLogResourceHelper::CONTENT_EXCLUDE_ATTR_NAME)) {
+            return '';
+        }
+
+        return (string) $request->getContent();
     }
 }

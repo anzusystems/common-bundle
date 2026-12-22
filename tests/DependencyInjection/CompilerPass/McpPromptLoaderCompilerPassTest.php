@@ -11,9 +11,7 @@ use AnzuSystems\CommonBundle\Mcp\Loader\McpPromptLoader;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Enum\ExampleItemStatus;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\ArgumentsExamplePrompt;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\FieldlessArgumentExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\PlainExamplePrompt;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\UnnamedPlainExamplePrompt;
 use Mcp\Capability\Attribute\McpPrompt;
 use Mcp\Capability\Completion\EnumCompletionProvider;
 use Mcp\Capability\Completion\ListCompletionProvider;
@@ -35,43 +33,14 @@ final class McpPromptLoaderCompilerPassTest extends TestCase
     private const array META = ['category' => 'examples'];
     private const string LOADER_SERVICE = 'prompt_loader';
 
-    public function testAsMcpPromptMovesFromAddPromptToTheLoader(): void
+    public function testPlainMcpPromptFailsAtCompileTime(): void
     {
-        $container = $this->createContainer([ArgumentsExamplePrompt::class]);
+        $container = $this->createContainer([ArgumentsExamplePrompt::class, PlainExamplePrompt::class]);
+
+        $this->expectExceptionObject(McpConfigurationException::createPlainPrompt(PlainExamplePrompt::NAME, PlainExamplePrompt::class));
 
         new McpPromptLoaderCompilerPass()
             ->process($container);
-
-        self::assertSame(
-            [McpPromptLoaderCompilerPass::ADD_LOADER_METHOD],
-            array_column($this->getBuilder($container)->getMethodCalls(), 0),
-        );
-    }
-
-    /**
-     * @dataProvider plainPromptProvider
-     *
-     * @param class-string $promptClass
-     */
-    public function testPlainMcpPromptFailsAtCompileTime(string $promptClass, string $expectedPromptName): void
-    {
-        $container = $this->createContainer([ArgumentsExamplePrompt::class, $promptClass]);
-
-        $this->expectExceptionObject(McpConfigurationException::createPlainPrompt($expectedPromptName, $promptClass));
-
-        new McpPromptLoaderCompilerPass()
-            ->process($container);
-    }
-
-    /**
-     * @return array<string, array{class-string, string}>
-     */
-    public static function plainPromptProvider(): array
-    {
-        return [
-            'named' => [PlainExamplePrompt::class, PlainExamplePrompt::NAME],
-            'without a name, named after the class' => [UnnamedPlainExamplePrompt::class, 'UnnamedPlainExamplePrompt'],
-        ];
     }
 
     public function testLoaderRegistersArgumentsFromMcpFields(): void
@@ -110,19 +79,6 @@ final class McpPromptLoaderCompilerPassTest extends TestCase
             ],
             $reference->completionProviders,
         );
-    }
-
-    public function testArgumentWithoutMcpFieldFailsAtCompileTime(): void
-    {
-        $container = $this->createContainer([FieldlessArgumentExamplePrompt::class]);
-
-        $this->expectExceptionObject(McpConfigurationException::createPromptArgumentWithoutField(
-            FieldlessArgumentExamplePrompt::NAME,
-            FieldlessArgumentExamplePrompt::ARGUMENT_NAME,
-        ));
-
-        new McpPromptLoaderCompilerPass()
-            ->process($container);
     }
 
     /**

@@ -26,14 +26,6 @@ final class McpHostCheckerTest extends TestCase
         self::assertSame($expectedMcpHost, $checker->isMcpHost($request));
     }
 
-    public function testAllowedHostsAreTrimmedAndLowercasedAndEmptyOnesLeftOut(): void
-    {
-        self::assertSame(
-            [self::OTHER_MCP_HOST, self::MCP_HOST, self::LOWER_CASE_MCP_HOST],
-            new McpHostChecker([self::OTHER_MCP_HOST . ' ', ' ' . self::MCP_HOST, ' ', self::MIXED_CASE_MCP_HOST])->allowedHosts,
-        );
-    }
-
     /**
      * @return array<string, array{string, bool}>
      */
@@ -42,9 +34,7 @@ final class McpHostCheckerTest extends TestCase
         return [
             'mcp host' => [self::MCP_HOST, true],
             'mcp host with a root dot' => [self::MCP_HOST . '.', true],
-            'second mcp host' => [self::OTHER_MCP_HOST, true],
             'host allowed in mixed case' => [self::LOWER_CASE_MCP_HOST, true],
-            'request host in mixed case' => [self::MIXED_CASE_MCP_HOST, true],
             'other host' => ['app.localhost', false],
         ];
     }

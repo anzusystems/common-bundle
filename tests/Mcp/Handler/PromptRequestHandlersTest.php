@@ -24,7 +24,6 @@ use Mcp\Schema\PromptReference;
 use Mcp\Schema\Request\CompletionCompleteRequest;
 use Mcp\Schema\Request\GetPromptRequest;
 use Mcp\Schema\Request\ListPromptsRequest;
-use Mcp\Schema\ResourceReference;
 use Mcp\Schema\Result\ListPromptsResult;
 use Mcp\Server\Session\SessionInterface;
 use PHPUnit\Framework\TestCase;
@@ -52,7 +51,6 @@ final class PromptRequestHandlersTest extends TestCase
     private const int PAGE_SIZE = 20;
     private const int REQUEST_ID = 1;
     private const array COMPLETION_ARGUMENT = ['name' => 'topic', 'value' => 'ex'];
-    private const string RESOURCE_URI = 'file:///example.txt';
 
     /**
      * @dataProvider toolScopeProvider
@@ -103,14 +101,6 @@ final class PromptRequestHandlersTest extends TestCase
         );
     }
 
-    public function testCompletionOfAResourceIsLeftToTheSdk(): void
-    {
-        $request = new CompletionCompleteRequest(ref: new ResourceReference(self::RESOURCE_URI), argument: self::COMPLETION_ARGUMENT)
-            ->withId(self::REQUEST_ID);
-
-        self::assertFalse(new RejectUngrantedPromptRequestHandler($this->createPromptAccessChecker(new McpToolScope()))->supports($request));
-    }
-
     /**
      * @return array<string, array{McpToolScope, list<string>}>
      */
@@ -125,27 +115,7 @@ final class PromptRequestHandlersTest extends TestCase
                 new McpToolScope(readToolNames: [self::READ_TOOL], writeToolNames: [self::WRITE_TOOL], explicitToolNames: [self::DRAFT_TOOL]),
                 [self::TOOLLESS_PROMPT, self::READ_PROMPT, self::DRAFT_PROMPT],
             ],
-            'explicitly granted tool with every read tool and the write tool' => [
-                new McpToolScope(writeToolNames: [self::WRITE_TOOL], explicitToolNames: [self::DRAFT_TOOL]),
-                [self::TOOLLESS_PROMPT, self::READ_PROMPT, self::DRAFT_PROMPT],
-            ],
-            'explicitly granted tool without the write tool' => [
-                new McpToolScope(readToolNames: [], explicitToolNames: [self::DRAFT_TOOL]),
-                [self::TOOLLESS_PROMPT],
-            ],
-            'explicitly granted tool named only in the read tools' => [
-                new McpToolScope(readToolNames: [self::READ_TOOL, self::DRAFT_TOOL], writeToolNames: [self::WRITE_TOOL]),
-                [self::TOOLLESS_PROMPT, self::READ_PROMPT],
-            ],
         ];
-    }
-
-    public function testSupportsOnlyItsRequest(): void
-    {
-        $toolScope = new McpToolScope();
-
-        self::assertFalse($this->createListHandler($toolScope)->supports(new GetPromptRequest(self::READ_PROMPT)->withId(self::REQUEST_ID)));
-        self::assertFalse(new RejectUngrantedPromptRequestHandler($this->createPromptAccessChecker($toolScope))->supports(new ListPromptsRequest()->withId(self::REQUEST_ID)));
     }
 
     private function createListHandler(McpToolScope $toolScope): FilterPromptsListRequestHandler

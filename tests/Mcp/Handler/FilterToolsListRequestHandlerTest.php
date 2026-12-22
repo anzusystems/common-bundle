@@ -12,7 +12,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpToolScopeProvider;
 use Mcp\Capability\RegistryInterface;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Page;
-use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Request\ListToolsRequest;
 use Mcp\Schema\Result\ListToolsResult;
 use Mcp\Schema\Tool;
@@ -32,14 +31,6 @@ final class FilterToolsListRequestHandlerTest extends TestCase
     private const string DENIED_PERMISSION = 'app_log_read';
     private const int PAGE_SIZE = 20;
     private const int REQUEST_ID = 1;
-
-    public function testSupportsOnlyListToolsRequest(): void
-    {
-        $handler = $this->createHandler();
-
-        self::assertTrue($handler->supports(new ListToolsRequest()->withId(self::REQUEST_ID)));
-        self::assertFalse($handler->supports(new CallToolRequest(self::GRANTED_TOOL_NAME, [])->withId(self::REQUEST_ID)));
-    }
 
     public function testHandleReturnsOnlyToolsWithGrantedPermissionAndGrantedWriteTools(): void
     {

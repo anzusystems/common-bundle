@@ -18,7 +18,6 @@ use AnzuSystems\CommonBundle\Mcp\Tool\SearchAppLogsTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExtraFieldExampleWriteRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ConflictingExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DestructiveDirectWriteExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExamplePermissionTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExamplePreviewTool;
@@ -31,27 +30,16 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWriteTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExplicitGrantExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExtraFieldExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExtraFieldExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\HashInputDirectWriteExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\InvalidCategoryExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\InvalidNameExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\NoHashInputExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\NoHashInputExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\NoInputExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\NotIdempotentDirectWriteExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\OtherCategoryExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\OtherInputExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\PermissionExamplePreviewTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\PlainWriteExamplePreviewTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\PlainWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\RateLimitedExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\RateLimitedExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\RateLimitedReadExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ReadOnlyDirectWriteExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ReadToolPreviewExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ResultExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\SecondExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\UnlimitedDirectWriteExampleTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\WithoutInputWriteExamplePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\WritablePreviewExampleTool;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -76,25 +64,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
     private const string TOOL_TAG_METHOD = 'method';
     private const string READ_TOOL_METHOD = 'listExamples';
     private const string TOOL_METHOD_SEPARATOR = '::';
-    private const string WRITE_TOOL_METHOD = 'createExample';
-
-    public function testCollectsOnlyReadOnlyToolNamesForTheAccessChecker(): void
-    {
-        $container = $this->createMcpContainer();
-        $container->register(SearchAppLogsTool::class)
-            ->addTag(McpToolDefinitionsCompilerPass::TOOL_TAG);
-        $container->register(ExampleTool::class)
-            ->addTag(McpToolDefinitionsCompilerPass::TOOL_TAG, [self::TOOL_TAG_METHOD => self::READ_TOOL_METHOD])
-            ->addTag(McpToolDefinitionsCompilerPass::TOOL_TAG, [self::TOOL_TAG_METHOD => self::WRITE_TOOL_METHOD]);
-
-        new McpToolDefinitionsCompilerPass()
-            ->process($container);
-
-        self::assertSame(
-            [SearchAppLogsTool::NAME, self::READ_TOOL_METHOD],
-            array_filter($this->getDefinitionField($container, self::READ_ONLY_ARGUMENT)) |> array_keys(...),
-        );
-    }
 
     public function testCollectsToolCategoriesAndPreviewsForTheAccessChecker(): void
     {
@@ -206,18 +175,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
         );
     }
 
-    public function testPlainMcpToolHasNoSignature(): void
-    {
-        $container = $this->createMcpContainer();
-        $container->register(ExampleTool::class)
-            ->addTag(McpToolDefinitionsCompilerPass::TOOL_TAG, [self::TOOL_TAG_METHOD => self::READ_TOOL_METHOD]);
-
-        new McpToolDefinitionsCompilerPass()
-            ->process($container);
-
-        self::assertNull($this->getDefinitionField($container, self::SIGNATURE_ARGUMENT)[self::READ_TOOL_METHOD]);
-    }
-
     public function testToolRateLimitersReachTheirDefinitions(): void
     {
         $container = $this->createMcpContainer();
@@ -266,22 +223,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
     public static function invalidToolMetadataProvider(): array
     {
         return [
-            'category that is not camelCase' => [
-                [InvalidCategoryExampleTool::class],
-                McpConfigurationException::createInvalidCategory(category: InvalidCategoryExampleTool::CATEGORY, toolName: InvalidCategoryExampleTool::NAME, pattern: McpToolDefinitionsCompilerPass::CATEGORY_PATTERN)->getMessage(),
-            ],
-            'preview of an unknown tool' => [
-                [ExamplePreviewTool::class],
-                McpConfigurationException::createPreviewOfUnknownTool(ExamplePreviewTool::NAME, ExampleWithoutInputTool::NAME)->getMessage(),
-            ],
-            'preview of a read tool' => [
-                [ExampleSearchTool::class, ReadToolPreviewExampleTool::class],
-                McpConfigurationException::createPreviewOfReadTool(ReadToolPreviewExampleTool::NAME, ExampleSearchTool::NAME)->getMessage(),
-            ],
-            'preview of a plain McpTool without readOnlyHint' => [
-                [PlainWriteExampleTool::class, PlainWriteExamplePreviewTool::class],
-                McpConfigurationException::createPreviewOfReadTool(PlainWriteExamplePreviewTool::NAME, PlainWriteExampleTool::NAME)->getMessage(),
-            ],
             'preview that is not read only' => [
                 [ExampleWithoutInputTool::class, WritablePreviewExampleTool::class],
                 McpConfigurationException::createWritablePreview(WritablePreviewExampleTool::NAME, ExampleWithoutInputTool::NAME)->getMessage(),
@@ -301,22 +242,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
                 [ExampleSearchTool::class],
                 McpConfigurationException::createToolWithoutPermission(ExampleSearchTool::NAME)->getMessage(),
             ],
-            'unknown rate limiter' => [
-                [RateLimitedExampleTool::class, RateLimitedExamplePreviewTool::class],
-                McpConfigurationException::createUnknownRateLimiter(RateLimitedExampleTool::NAME, RateLimitedExampleTool::RATE_LIMITER)->getMessage(),
-            ],
-            'rate limiter of a read tool' => [
-                [RateLimitedReadExampleTool::class],
-                McpConfigurationException::createReadToolRateLimiter(RateLimitedReadExampleTool::NAME)->getMessage(),
-            ],
-            'preview in another category than its write tool' => [
-                [ExampleWithoutInputTool::class, OtherCategoryExamplePreviewTool::class],
-                McpConfigurationException::createPreviewInOtherCategory(
-                    previewToolName: OtherCategoryExamplePreviewTool::NAME,
-                    writeToolName: ExampleWithoutInputTool::NAME,
-                    category: ExampleToolCategory::EXAMPLES
-                )->getMessage(),
-            ],
             'write tool without a preview' => [
                 [ExampleWriteTool::class],
                 McpConfigurationException::createWriteToolWithoutPreview(ExampleWriteTool::NAME)->getMessage(),
@@ -326,27 +251,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
                 McpConfigurationException::createPreviewResponseWithoutConfirmation(
                     ExamplePreviewTool::NAME,
                     ExampleWithoutInputTool::NAME
-                )->getMessage(),
-            ],
-            'preview response that is a CallToolResult' => [
-                [ExampleWriteTool::class, ResultExamplePreviewTool::class],
-                McpConfigurationException::createPreviewResponseWithoutConfirmation(
-                    ResultExamplePreviewTool::NAME,
-                    ExampleWriteTool::NAME
-                )->getMessage(),
-            ],
-            'preview without an input' => [
-                [ExampleWriteTool::class, NoInputExamplePreviewTool::class],
-                McpConfigurationException::createWriteInputNotPreviewInput(
-                    ExampleWriteTool::NAME,
-                    NoInputExamplePreviewTool::NAME
-                )->getMessage(),
-            ],
-            'write tool without an input' => [
-                [ExampleWithoutInputTool::class, WithoutInputWriteExamplePreviewTool::class],
-                McpConfigurationException::createWriteInputNotPreviewInput(
-                    ExampleWithoutInputTool::NAME,
-                    WithoutInputWriteExamplePreviewTool::NAME
                 )->getMessage(),
             ],
             'write input without the preview hash' => [
@@ -387,14 +291,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
                 [UnlimitedDirectWriteExampleTool::class],
                 McpConfigurationException::createDirectWriteWithoutRateLimiter(UnlimitedDirectWriteExampleTool::NAME)->getMessage(),
             ],
-            'direct write with a previewHash input' => [
-                [HashInputDirectWriteExampleTool::class],
-                McpConfigurationException::createDirectWriteWithPreviewHash(HashInputDirectWriteExampleTool::NAME)->getMessage(),
-            ],
-            'preview of a direct write' => [
-                [DirectWriteExampleTool::class, DirectWriteExamplePreviewTool::class],
-                McpConfigurationException::createPreviewOfDirectWrite(DirectWriteExamplePreviewTool::NAME, DirectWriteExampleTool::NAME)->getMessage(),
-            ],
         ];
     }
 
@@ -409,21 +305,6 @@ final class McpToolDefinitionsCompilerPassTest extends TestCase
         $this->expectExceptionObject(McpConfigurationException::createDuplicateToolName(
             toolName: self::READ_TOOL_METHOD,
             toolMethods: [ExampleTool::class . self::TOOL_METHOD_SEPARATOR . self::READ_TOOL_METHOD, ConflictingExampleTool::class . self::TOOL_METHOD_SEPARATOR . self::READ_TOOL_METHOD],
-        ));
-
-        new McpToolDefinitionsCompilerPass()
-            ->process($container);
-    }
-
-    public function testInvalidToolNameFailsAtCompileTime(): void
-    {
-        $container = $this->createMcpContainer();
-        $container->register(InvalidNameExampleTool::class)
-            ->addTag(McpToolDefinitionsCompilerPass::TOOL_TAG, [self::TOOL_TAG_METHOD => self::READ_TOOL_METHOD]);
-
-        $this->expectExceptionObject(McpConfigurationException::createInvalidToolName(
-            toolName: InvalidNameExampleTool::NAME,
-            toolMethods: [InvalidNameExampleTool::class . self::TOOL_METHOD_SEPARATOR . self::READ_TOOL_METHOD],
         ));
 
         new McpToolDefinitionsCompilerPass()

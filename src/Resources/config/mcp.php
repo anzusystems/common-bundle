@@ -7,10 +7,14 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\Command\CreateMcpLogCollectionCommand;
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
+use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
 use AnzuSystems\CommonBundle\Mcp\Controller\McpController;
 use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpHostRouteListener;
+use AnzuSystems\CommonBundle\Mcp\Event\Listener\McpRejectedRequestListener;
 use AnzuSystems\CommonBundle\Mcp\Factory\McpPreviewHashFactory;
 use AnzuSystems\CommonBundle\Mcp\Handler\FilterPromptsListRequestHandler;
 use AnzuSystems\CommonBundle\Mcp\Handler\FilterToolsListRequestHandler;
@@ -119,6 +123,8 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$mcpLogRepository', service(McpLogRepository::class))
         ->arg('$dateWindowResolver', service(McpDateWindowResolver::class))
         ->arg('$contextIdResolver', service(McpContextIdResolver::class))
+        ->arg('$apiLogRepository', service(ApiLogRepository::class))
+        ->arg('$apiLogEnabled', param(ApiLogCollector::ENABLED_PARAM))
     ;
 
     $services->set(McpWriteToolGuard::class)
@@ -159,6 +165,9 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$currentUserProvider', service(CurrentAnzuUserProvider::class))
         ->arg('$logger', service('logger'))
         ->arg('$mcpLogger', service(McpLogger::class))
+        ->arg('$apiLogCollector', service(ApiLogCollector::class))
+        ->arg('$toolAccessChecker', service(McpToolAccessChecker::class))
+        ->arg('$apiLogEnabled', param(ApiLogCollector::ENABLED_PARAM))
         ->arg('$connectionProvider', service(McpConnectionProviderInterface::class)->nullOnInvalid())
         ->tag('monolog.logger', ['channel' => 'mcp'])
     ;
@@ -196,6 +205,15 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$mcpHostChecker', service(McpHostChecker::class))
         ->arg('$mcpPod', null)
         ->tag('kernel.event_listener', ['event' => KernelEvents::REQUEST, 'priority' => McpHostRouteListener::PRIORITY])
+    ;
+
+    $services->set(McpRejectedRequestListener::class)
+        ->arg('$apiLogCollector', service(ApiLogCollector::class))
+        ->arg('$apiLogRecordLimiter', service(ApiLogRecordLimiter::class))
+        ->arg('$currentUserProvider', service(CurrentAnzuUserProvider::class))
+        ->arg('$routeName', null)
+        ->arg('$connectionProvider', service(McpConnectionProviderInterface::class)->nullOnInvalid())
+        ->tag('kernel.event_listener', ['event' => KernelEvents::RESPONSE])
     ;
 
     $services->set(CreateMcpLogCollectionCommand::class)

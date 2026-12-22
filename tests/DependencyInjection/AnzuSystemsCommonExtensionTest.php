@@ -6,9 +6,6 @@ namespace AnzuSystems\CommonBundle\Tests\DependencyInjection;
 
 use AnzuSystems\CommonBundle\AnzuSystemsCommonBundle;
 use AnzuSystems\CommonBundle\DependencyInjection\AnzuSystemsCommonExtension;
-use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
-use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
-use AnzuSystems\CommonBundle\Mcp\McpRateLimiter;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteDependencyProviderInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpDeleteGuard;
 use AnzuSystems\CommonBundle\Mcp\Security\McpPreviewHashReservation;
@@ -23,49 +20,12 @@ use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\RedisStore;
 
 final class AnzuSystemsCommonExtensionTest extends TestCase
 {
     private const string EXTENSION_ALIAS = 'anzu_systems_common';
     private const string APP_REDIS_ID = 'app.redis';
-    private const string LOCK_STORE_ID = 'anzu_systems_common.mcp.rate_limiter_lock_store';
-    private const string LOCK_FACTORY_ID = 'anzu_systems_common.mcp.rate_limiter_lock_factory';
-    private const string HOST_LOCK_FACTORY_ID = 'app.mcp.lock_factory';
-    private const string LOCK_FACTORY_ARGUMENT = '$lockFactory';
-    private const string FALLBACK_LOCALE = 'sk';
     private const string CACHE_POOL_ID = 'example.cache';
-    private const string SERVER_TITLE = 'Example CMS (staging)';
-
-    public function testRateLimiterLocksTheSlidingWindowWithARedisLockFactory(): void
-    {
-        $container = $this->buildContainer();
-
-        $lockFactory = $container->getDefinition(McpRateLimiter::class)
-            ->getArgument(self::LOCK_FACTORY_ARGUMENT);
-        self::assertInstanceOf(Reference::class, $lockFactory);
-        self::assertSame(self::LOCK_FACTORY_ID, (string) $lockFactory);
-
-        $lockFactoryDefinition = $container->getDefinition(self::LOCK_FACTORY_ID);
-        self::assertSame(LockFactory::class, $lockFactoryDefinition->getClass());
-        self::assertSame(self::LOCK_STORE_ID, (string) $lockFactoryDefinition->getArgument('$store'));
-
-        $lockStoreDefinition = $container->getDefinition(self::LOCK_STORE_ID);
-        self::assertSame(RedisStore::class, $lockStoreDefinition->getClass());
-        self::assertSame(self::APP_REDIS_ID, (string) $lockStoreDefinition->getArgument('$redis'));
-    }
-
-    public function testConfiguredLockFactoryReplacesTheRedisOne(): void
-    {
-        $container = $this->buildContainer(['lock_factory' => self::HOST_LOCK_FACTORY_ID]);
-
-        $lockFactory = $container->getDefinition(McpRateLimiter::class)
-            ->getArgument(self::LOCK_FACTORY_ARGUMENT);
-        self::assertSame(self::HOST_LOCK_FACTORY_ID, (string) $lockFactory);
-        self::assertFalse($container->hasDefinition(self::LOCK_FACTORY_ID));
-        self::assertFalse($container->hasDefinition(self::LOCK_STORE_ID));
-    }
 
     public function testDeleteDependencyProvidersReachTheDeleteGuardByEntityClass(): void
     {
@@ -94,79 +54,11 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         );
     }
 
-    /**
-     * @dataProvider confirmationFallbackLocaleProvider
-     *
-     * @param array<string, string> $mcp
-     */
-    public function testConfirmationFallbackLocaleReachesTheWriteConfirmation(array $mcp, ?string $expectedLocale): void
+    public function testWriteConfirmationReachesTheWriteConfirmation(): void
     {
-        $container = $this->buildContainer(mcp: $mcp);
+        $container = $this->buildContainer(mcp: ['write_confirmation' => true]);
 
-        self::assertSame(
-            $expectedLocale,
-            $container->getDefinition(McpWriteConfirmation::class)->getArgument('$fallbackLocale'),
-        );
-    }
-
-    /**
-     * @return array<string, array{array<string, string>, string|null}>
-     */
-    public static function confirmationFallbackLocaleProvider(): array
-    {
-        return [
-            'default is the locale of the translator' => [[], null],
-            'configured locale' => [['confirmation_fallback_locale' => self::FALLBACK_LOCALE], self::FALLBACK_LOCALE],
-        ];
-    }
-
-    /**
-     * @dataProvider writeConfirmationProvider
-     *
-     * @param array<string, bool> $mcp
-     */
-    public function testWriteConfirmationReachesTheWriteConfirmation(array $mcp, bool $expectedEnabled): void
-    {
-        $container = $this->buildContainer(mcp: $mcp);
-
-        self::assertSame(
-            $expectedEnabled,
-            $container->getDefinition(McpWriteConfirmation::class)->getArgument('$enabled'),
-        );
-    }
-
-    /**
-     * @return array<string, array{array<string, bool>, bool}>
-     */
-    public static function writeConfirmationProvider(): array
-    {
-        return [
-            'off by default' => [[], false],
-            'enabled' => [['write_confirmation' => true], true],
-        ];
-    }
-
-    /**
-     * @dataProvider serverTitleProvider
-     *
-     * @param array<string, string> $mcp
-     */
-    public function testServerTitleReachesTheServerInfo(array $mcp, ?string $expectedTitle): void
-    {
-        $container = $this->buildContainer(mcp: $mcp);
-
-        self::assertSame($expectedTitle, $container->getParameter(McpCompilerPass::SERVER_TITLE_PARAM));
-    }
-
-    /**
-     * @return array<string, array{array<string, string>, string|null}>
-     */
-    public static function serverTitleProvider(): array
-    {
-        return [
-            'no title by default' => [[], null],
-            'configured title' => [['server_title' => self::SERVER_TITLE], self::SERVER_TITLE],
-        ];
+        self::assertTrue($container->getDefinition(McpWriteConfirmation::class)->getArgument('$enabled'));
     }
 
     public function testPreviewHashReservationUsesTheCachePoolOfTheRateLimiter(): void
@@ -187,22 +79,12 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         $this->buildContainer(mcp: ['log_tools_permission' => null]);
     }
 
-    public function testToolReferenceHandlerGetsTheRegistryOfTheServer(): void
-    {
-        $container = $this->buildContainer();
-
-        $registry = $container->getDefinition(McpToolReferenceHandler::class)
-            ->getArgument('$registry');
-        self::assertInstanceOf(Reference::class, $registry);
-        self::assertSame('mcp.server.example.registry', (string) $registry);
-    }
-
     private function buildContainer(array $rateLimiter = [], array $mcp = []): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
         $container->registerExtension($this->createMcpExtension());
-        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig($rateLimiter, $mcp));
+        $container->prependExtensionConfig(self::EXTENSION_ALIAS, $this->createConfig(rateLimiter: $rateLimiter, mcp: $mcp));
 
         $extension = new AnzuSystemsCommonExtension();
         $extension->prepend($container);

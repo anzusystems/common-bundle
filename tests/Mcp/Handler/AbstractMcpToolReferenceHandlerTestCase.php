@@ -21,6 +21,7 @@ use AnzuSystems\CommonBundle\Mcp\Security\McpToolAccessChecker;
 use AnzuSystems\CommonBundle\Mcp\Security\McpToolScope;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteConfirmation;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteToolGuard;
+use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogCollectorFactory;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\McpToolDefinitionsFactory;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWritePreviewRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\ExampleWritePreviewResponse;
@@ -28,7 +29,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpToolScopeProvider;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleContextTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultWithoutKeyTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleResultWriteTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWithoutInputTool;
@@ -63,6 +63,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -94,6 +95,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
     protected const string ACTION_FIELD = 'action';
     protected const string CONTENT_FIELD = 'content';
     protected const string ACTION_ACCEPT = 'accept';
+    protected const string SESSION_CLIENT_INFO = 'client_info';
     protected const string SESSION_ARGUMENT = '_session';
     protected const string REQUEST_ARGUMENT = '_request';
     protected const string LOCALE_SEPARATOR = '|';
@@ -107,7 +109,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         ExampleWithoutInputTool::NAME,
         ExampleContextTool::NAME,
         ExampleErrorResultTool::NAME,
-        ExampleErrorResultWithoutKeyTool::NAME,
         ExampleResultWriteTool::NAME,
         ExampleWriteTool::NAME,
         UnserializableResponseWriteTool::NAME,
@@ -120,6 +121,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
     protected int $writeRuns = 0;
     protected int $previewRuns = 0;
     protected ?object $previewInput = null;
+    protected InMemoryTransport $apiLogTransport;
 
     protected static function createRequestMeta(ClientCapabilities $capabilities, ?Implementation $clientInfo = null): RequestMeta
     {
@@ -164,6 +166,17 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
             new ToolReference($this->createSdkTool(ExampleWriteTool::NAME), [ExampleWriteTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
             $arguments,
         );
+    }
+
+    protected function callDirectWriteTool(McpToolReferenceHandler $handler): CallToolResult
+    {
+        $result = $handler->handle(
+            new ToolReference($this->createSdkTool(DirectWriteExampleTool::NAME), [DirectWriteExampleTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
+            $this->createModernArguments(toolName: DirectWriteExampleTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
+        );
+        self::assertInstanceOf(CallToolResult::class, $result);
+
+        return $result;
     }
 
     /**
@@ -214,21 +227,16 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         return $translator;
     }
 
-    /**
-     * @param array<class-string<Throwable>, string> $toolErrorExceptions
-     */
     protected function createWriteHandler(
         bool $writable = true,
         ?object $currentState = null,
         ?Throwable $previewException = null,
-        array $toolErrorExceptions = [],
-        bool $toolGranted = true,
         bool $writeGranted = true,
         RequestStack $requestStack = new RequestStack(),
         ?string $userLocale = null,
-        ?string $fallbackLocale = null,
         LoggerInterface $logger = new NullLogger(),
         bool $writeConfirmation = true,
+        bool $apiLogEnabled = false,
     ): McpToolReferenceHandler {
         return $this->createHandler(
             tool: new ExampleWriteTool(function (): McpLogsByContextResponse {
@@ -236,8 +244,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
 
                 return self::createResponse();
             }),
-            toolErrorExceptions: $toolErrorExceptions,
-            toolGranted: $toolGranted,
             readOnlyTool: false,
             writeGranted: $writeGranted,
             requestStack: $requestStack,
@@ -253,10 +259,18 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
                 },
             ),
             userLocale: $userLocale,
-            fallbackLocale: $fallbackLocale,
             logger: $logger,
             writeConfirmation: $writeConfirmation,
+            apiLogEnabled: $apiLogEnabled,
         );
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    protected function getSentApiLogRecords(): array
+    {
+        return ApiLogCollectorFactory::getSentRecords($this->apiLogTransport);
     }
 
     protected static function createResponse(): McpLogsByContextResponse
@@ -336,6 +350,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         bool $writeGranted = true,
         RequestStack $requestStack = new RequestStack(),
         ?string $previewOf = null,
+        bool $apiLogEnabled = false,
     ): McpToolReferenceHandler {
         return $this->createHandler(
             tool: new ExampleWithoutInputTool($toolHandler),
@@ -345,6 +360,7 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
             writeGranted: $writeGranted,
             requestStack: $requestStack,
             previewOf: $previewOf,
+            apiLogEnabled: $apiLogEnabled,
         );
     }
 
@@ -362,14 +378,15 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
         ?object $previewTool = null,
         ?McpInputEnricherInterface $inputEnricher = null,
         ?string $userLocale = null,
-        ?string $fallbackLocale = null,
         LoggerInterface $logger = new NullLogger(),
         bool $directWrite = false,
         ?RateLimiterFactoryInterface $rateLimiter = null,
         bool $writeConfirmation = true,
         ?McpConnectionProviderInterface $connectionProvider = null,
+        bool $apiLogEnabled = false,
     ): McpToolReferenceHandler {
         $this->insertedDocuments = [];
+        $this->apiLogTransport = new InMemoryTransport();
 
         $collection = $this->createMock(Collection::class);
         $collection
@@ -443,7 +460,6 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
                 writeConfirmation: new McpWriteConfirmation(
                     translator: $this->createTranslator(),
                     currentUserProvider: $currentUserProvider,
-                    fallbackLocale: $fallbackLocale,
                     enabled: $writeConfirmation,
                 ),
                 writeRateLimiter: new McpWriteRateLimiter(rateLimiters: new ServiceLocator($rateLimiters), toolDefinitions: $toolDefinitions, currentUserProvider: $currentUserProvider),
@@ -459,6 +475,9 @@ abstract class AbstractMcpToolReferenceHandlerTestCase extends TestCase
                 currentUserProvider: $currentUserProvider,
                 logger: $logger,
                 mcpLogger: new McpLogger($collection),
+                apiLogCollector: ApiLogCollectorFactory::create(transport: $this->apiLogTransport, enabled: $apiLogEnabled),
+                toolAccessChecker: $toolAccessChecker,
+                apiLogEnabled: $apiLogEnabled,
                 connectionProvider: $connectionProvider,
             ),
             validator: Validation::createValidatorBuilder()

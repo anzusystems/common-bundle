@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Util;
 
+use AnzuSystems\CommonBundle\Exception\ResourceLockedException;
 use AnzuSystems\Contracts\Entity\Interfaces\BaseIdentifiableInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Redis;
-use RuntimeException;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -54,7 +54,7 @@ final class ResourceLocker
         $resourceDirty = false;
         if (false === $acquired) {
             if (false === $blocking) {
-                throw new RuntimeException('locked_by_another_process');
+                throw new ResourceLockedException(ResourceLockedException::ERROR_MESSAGE);
             }
             $acquired = $lock->acquire(true);
             $resourceDirty = true;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Command;
 
+use AnzuSystems\CommonBundle\Helper\MongoHelper;
 use MongoDB\Database;
 use MongoDB\Driver\Exception\CommandException;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -18,7 +19,6 @@ final class CreateMcpLogCollectionCommand extends Command
 {
     private const int BYTES_PER_MEGABYTE = 1_024 * 1_024;
     private const string CAPPED_OPTION = 'capped';
-    private const int NAMESPACE_EXISTS_ERROR_CODE = 48;
 
     public function __construct(
         private readonly Database $mcpLogDatabase,
@@ -59,7 +59,7 @@ final class CreateMcpLogCollectionCommand extends Command
 
     private function resolveCreateRace(SymfonyStyle $io, CommandException $exception): int
     {
-        if (self::NAMESPACE_EXISTS_ERROR_CODE === $exception->getCode()) {
+        if (MongoHelper::NAMESPACE_EXISTS_ERROR_CODE === $exception->getCode()) {
             return $this->reportExistingCollection($io, $this->findCollectionOptions() ?? []);
         }
 

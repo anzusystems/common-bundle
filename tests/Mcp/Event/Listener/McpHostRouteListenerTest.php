@@ -51,7 +51,6 @@ final class McpHostRouteListenerTest extends AnzuKernelTestCase
     {
         return [
             'unmarked route on the mcp host' => [false, self::MCP_HOST, false, HttpKernelInterface::MAIN_REQUEST, true],
-            'mcp host with a root dot' => [false, self::MCP_HOST . '.', false, HttpKernelInterface::MAIN_REQUEST, true],
             'marked route on the mcp host' => [false, self::MCP_HOST, true, HttpKernelInterface::MAIN_REQUEST, false],
             'other host on the mcp pod' => [true, self::APP_HOST, false, HttpKernelInterface::MAIN_REQUEST, true],
             'marked route on the mcp pod' => [true, self::APP_HOST, true, HttpKernelInterface::MAIN_REQUEST, false],

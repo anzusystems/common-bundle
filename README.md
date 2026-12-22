@@ -224,6 +224,7 @@ Besides AnzuSystems' own
 [contracts](https://github.com/anzusystems/contracts),
 common-bundle provides many functionalities, you can read about them in following categories:
 
+* [API usage summary](src/Resources/doc/api_usage.md)
 * [Argument Resolvers](Resources/doc/argument_resolvers.md)
 * [Debug](src/Resources/doc/debug.md)
 * [Exception Handlers](src/Resources/doc/exception_handlers.md)

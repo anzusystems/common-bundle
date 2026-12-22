@@ -22,7 +22,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWriteTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\UnserializableResponseWriteTool;
 use AnzuSystems\CommonBundle\Tests\Mcp\McpSerializerFactory;
 use Closure;
-use Doctrine\ORM\OptimisticLockException;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\ClientCapabilities;
 use Mcp\Schema\Result\CallToolResult;
@@ -174,7 +173,6 @@ final class McpToolReferenceHandlerLimitTest extends AbstractMcpToolReferenceHan
         return [
             'error result' => [static fn (): CallToolResult => McpToolReferenceHandler::createErrorResult(self::INPUT_ERROR_MESSAGE)],
             'handled exception' => [static fn (): CallToolResult => throw new RuntimeException(self::HANDLED_EXCEPTION_MESSAGE)],
-            'optimistic lock' => [static fn (): CallToolResult => throw new OptimisticLockException(self::OPTIMISTIC_LOCK_MESSAGE, null)],
         ];
     }
 

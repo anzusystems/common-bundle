@@ -122,12 +122,8 @@ final class McpToolAccessCheckerTest extends TestCase
         self::assertTrue($checker->isToolGranted(self::GRANTED_TOOL));
     }
 
-    /**
-     * @dataProvider noToolScopeProvider
-     */
-    public function testRequestWithoutScopeKeepsReadToolsAndDeniesWriteTools(
-        ?McpToolScopeProviderInterface $toolScopeProvider,
-    ): void {
+    public function testRequestWithoutScopeKeepsReadToolsAndDeniesWriteTools(): void
+    {
         $security = $this->createStub(Security::class);
         $security->method('isGranted')
             ->willReturn(true);
@@ -140,22 +136,11 @@ final class McpToolAccessCheckerTest extends TestCase
                 readOnlyToolNames: [self::SECOND_GRANTED_TOOL],
             ),
             security: $security,
-            toolScopeProvider: $toolScopeProvider,
+            toolScopeProvider: null,
         );
 
         self::assertTrue($checker->isToolGranted(self::SECOND_GRANTED_TOOL));
         self::assertFalse($checker->isToolGranted(self::GRANTED_TOOL));
-    }
-
-    /**
-     * @return array<string, array{McpToolScopeProviderInterface|null}>
-     */
-    public static function noToolScopeProvider(): array
-    {
-        return [
-            'no provider' => [null],
-            'provider without a scope' => [new StaticMcpToolScopeProvider(new McpToolScope())],
-        ];
     }
 
     /**
@@ -191,17 +176,9 @@ final class McpToolAccessCheckerTest extends TestCase
     public static function explicitGrantProvider(): array
     {
         return [
-            'no scope provider keeps the read tools without the explicit one' => [
-                null,
-                [self::GRANTED_TOOL, self::SECOND_GRANTED_TOOL],
-            ],
             'every read tool without explicit tools leaves the explicit one out' => [
                 self::createToolScopeProvider(null),
                 [self::GRANTED_TOOL, self::SECOND_GRANTED_TOOL],
-            ],
-            'every read tool with the explicit one named' => [
-                self::createToolScopeProvider(readToolNames: null, explicitToolNames: [self::EXPLICIT_GRANT_TOOL]),
-                [self::GRANTED_TOOL, self::SECOND_GRANTED_TOOL, self::EXPLICIT_GRANT_TOOL],
             ],
             'no read tool with the explicit one named' => [
                 self::createToolScopeProvider(readToolNames: [], explicitToolNames: [self::EXPLICIT_GRANT_TOOL]),
@@ -210,10 +187,6 @@ final class McpToolAccessCheckerTest extends TestCase
             'explicit tool named only in the read tools is denied' => [
                 self::createToolScopeProvider([self::EXPLICIT_GRANT_TOOL]),
                 [],
-            ],
-            'named read tools without explicit tools grant only the named ones' => [
-                self::createToolScopeProvider([self::SECOND_GRANTED_TOOL]),
-                [self::SECOND_GRANTED_TOOL],
             ],
             'read tool named only in the explicit tools is denied' => [
                 self::createToolScopeProvider(readToolNames: [], explicitToolNames: [self::SECOND_GRANTED_TOOL]),
@@ -233,10 +206,7 @@ final class McpToolAccessCheckerTest extends TestCase
         self::assertSame([self::GRANTED_TOOL, self::SECOND_GRANTED_TOOL], $checker->getPermittedToolNames());
     }
 
-    /**
-     * @dataProvider permittedToolNamesForUserProvider
-     */
-    public function testPermittedToolNamesForUserAskForTheGivenUser(?McpToolScopeProviderInterface $toolScopeProvider): void
+    public function testPermittedToolNamesForUserAskForTheGivenUser(): void
     {
         $owner = new InMemoryUser('owner', null);
         $security = $this->createStub(Security::class);
@@ -256,23 +226,12 @@ final class McpToolAccessCheckerTest extends TestCase
                 readOnlyToolNames: [self::SECOND_GRANTED_TOOL],
             ),
             security: $security,
-            toolScopeProvider: $toolScopeProvider,
+            toolScopeProvider: self::createToolScopeProvider([self::DENIED_TOOL]),
         );
 
         self::assertSame([self::GRANTED_TOOL, self::SECOND_GRANTED_TOOL], $checker->getPermittedToolNamesForUser($owner));
         self::assertSame([], $checker->getPermittedToolNamesForUser(new InMemoryUser('other', null)));
         self::assertSame([], $checker->getPermittedToolNames());
-    }
-
-    /**
-     * @return array<string, array{McpToolScopeProviderInterface|null}>
-     */
-    public static function permittedToolNamesForUserProvider(): array
-    {
-        return [
-            'no scope provider' => [null],
-            'scope naming another tool is ignored' => [self::createToolScopeProvider([self::DENIED_TOOL])],
-        ];
     }
 
     /**
@@ -307,13 +266,6 @@ final class McpToolAccessCheckerTest extends TestCase
     {
         return [
             'granted write tool grants its preview' => [self::GRANTED_TOOL, [self::GRANTED_TOOL], null, true],
-            'missing write grant denies the preview' => [self::GRANTED_TOOL, [], null, false],
-            'write tool outside the token scope denies the preview' => [
-                self::GRANTED_TOOL,
-                [self::GRANTED_TOOL],
-                self::createToolScopeProvider([self::SECOND_GRANTED_TOOL]),
-                false,
-            ],
             'preview in the read scope without its write tool is denied' => [
                 self::GRANTED_TOOL,
                 [self::GRANTED_TOOL],

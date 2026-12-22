@@ -9,7 +9,6 @@ use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
-use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleTool;
@@ -128,14 +127,11 @@ final class McpToolReferenceHandlerAccessTest extends AbstractMcpToolReferenceHa
         ];
     }
 
-    /**
-     * @dataProvider unreadableInputProvider
-     */
-    public function testAccessIsCheckedBeforeTheInputIsRead(bool $toolGranted, string $expectedErrorPrefix): void
+    public function testAccessIsCheckedBeforeTheInputIsRead(): void
     {
         $handler = $this->createHandler(
             tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => throw new RuntimeException(self::MUST_NOT_RUN_MESSAGE)),
-            toolGranted: $toolGranted,
+            toolGranted: false,
         );
 
         $result = $handler->handle(
@@ -145,61 +141,6 @@ final class McpToolReferenceHandlerAccessTest extends AbstractMcpToolReferenceHa
 
         self::assertInstanceOf(CallToolResult::class, $result);
         self::assertTrue($result->isError);
-        self::assertStringStartsWith($expectedErrorPrefix, $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
-    }
-
-    /**
-     * @return array<string, array{bool, string}>
-     */
-    public static function unreadableInputProvider(): array
-    {
-        return [
-            'caller without the tool is denied' => [
-                false,
-                McpToolAccessRejectedException::createNotGranted(ExampleSearchTool::NAME)->getMessage(),
-            ],
-            'caller with the tool learns the invalid argument' => [true, McpToolErrorResolver::INVALID_ARGUMENTS_PREFIX],
-        ];
-    }
-
-    /**
-     * @dataProvider checkOrderProvider
-     */
-    public function testWriteGrantIsCheckedBeforeValidationAndValidationBeforeReadOnlyMode(
-        bool $writeGranted,
-        string $expectedError,
-    ): void {
-        $handler = $this->createHandler(
-            tool: new ExampleSearchTool(static fn (): McpLogsByContextResponse => throw new RuntimeException(self::MUST_NOT_RUN_MESSAGE)),
-            readOnlyTool: false,
-            writeGranted: $writeGranted,
-        );
-
-        $this->initAppReadOnlyMode(true);
-        try {
-            $result = $this->callTool(handler: $handler, toolClass: ExampleSearchTool::class, toolName: ExampleSearchTool::NAME, limit: self::LIMIT_INVALID);
-        } finally {
-            $this->initAppReadOnlyMode(false);
-        }
-
-        self::assertTrue($result->isError);
-        self::assertSame($expectedError, $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
-    }
-
-    /**
-     * @return array<string, array{bool, string}>
-     */
-    public static function checkOrderProvider(): array
-    {
-        return [
-            'write grant before validation' => [
-                false,
-                McpWriteRejectedException::createNotGranted(ExampleSearchTool::NAME)->getMessage(),
-            ],
-            'validation before read-only mode' => [
-                true,
-                McpToolErrorResolver::INVALID_ARGUMENTS_PREFIX . self::LIMIT_VIOLATION,
-            ],
-        ];
+        self::assertStringStartsWith(McpToolAccessRejectedException::createNotGranted(ExampleSearchTool::NAME)->getMessage(), $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
     }
 }

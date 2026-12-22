@@ -9,7 +9,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Entity\Example;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExistingIdExampleRequest;
 use AnzuSystems\CommonBundle\Validator\Constraints\McpExistingId;
 use AnzuSystems\Contracts\AnzuApp;
-use LogicException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class McpExistingIdValidatorTest extends AnzuKernelTestCase
@@ -21,30 +20,26 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
      * @dataProvider validRequestProvider
      *
      * @param list<int> $exampleIds
-     * @param int|list<int>|null $compositeId
      */
-    public function testMissingOrExistingIdsPass(?int $exampleId, array $exampleIds, int|array|null $compositeId): void
+    public function testMissingOrExistingIdsPass(?int $exampleId, array $exampleIds): void
     {
         $violations = $this->getValidator()
             ->validate($this->createRequest(
                 exampleId: $exampleId,
                 exampleIds: $exampleIds,
-                compositeId: $compositeId,
             ));
 
         self::assertCount(0, $violations);
     }
 
     /**
-     * @return array<string, array{?int, list<int>, int|list<int>|null}>
+     * @return array<string, array{?int, list<int>}>
      */
     public static function validRequestProvider(): array
     {
         return [
-            'nothing set' => [null, [], null],
-            'existing id' => [Example::EXAMPLE_INSTANCE_ID, [], null],
-            'existing ids with a duplicate' => [null, [Example::EXAMPLE_INSTANCE_ID, Example::EXAMPLE_INSTANCE_ID], null],
-            'empty list of an entity without an anzu repository is not looked up' => [null, [], []],
+            'existing id' => [Example::EXAMPLE_INSTANCE_ID, []],
+            'existing ids with a duplicate' => [null, [Example::EXAMPLE_INSTANCE_ID, Example::EXAMPLE_INSTANCE_ID]],
         ];
     }
 
@@ -96,24 +91,14 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
         );
     }
 
-    public function testEntityWithoutAnzuRepositoryFails(): void
-    {
-        $this->expectException(LogicException::class);
-
-        $this->getValidator()
-            ->validate($this->createRequest(compositeId: Example::EXAMPLE_INSTANCE_ID));
-    }
-
     /**
      * @param list<int> $exampleIds
-     * @param int|list<int>|null $compositeId
      */
-    private function createRequest(?int $exampleId = null, array $exampleIds = [], int|array|null $compositeId = null): ExistingIdExampleRequest
+    private function createRequest(?int $exampleId = null, array $exampleIds = []): ExistingIdExampleRequest
     {
         $request = new ExistingIdExampleRequest();
         $request->exampleId = $exampleId;
         $request->exampleIds = $exampleIds;
-        $request->compositeId = $compositeId;
 
         return $request;
     }

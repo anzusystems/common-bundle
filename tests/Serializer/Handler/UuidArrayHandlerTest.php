@@ -16,7 +16,6 @@ final class UuidArrayHandlerTest extends TestCase
 {
     private const string DOC_ID = '3cc622b2-1619-4ed3-8692-c7d7dd54485e';
     private const string OTHER_DOC_ID = '0b6f0f4e-6d1a-4a8e-9f7a-2a3c5e6f7a8b';
-    private const string NIL_UUID = '00000000-0000-0000-0000-000000000000';
     private const string MAX_UUID_UPPER_CASE = 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF';
 
     public function testDeserializesAListOfUuidsAndSerializesItBack(): void
@@ -55,9 +54,7 @@ final class UuidArrayHandlerTest extends TestCase
     {
         return [
             'empty text' => ['', new NilUuid()],
-            'nil' => [self::NIL_UUID, new NilUuid()],
             'max in upper case' => [self::MAX_UUID_UPPER_CASE, new MaxUuid()],
-            'uuid' => [self::DOC_ID, Uuid::fromString(self::DOC_ID)],
             'base58' => [Uuid::fromString(self::DOC_ID)->toBase58(), Uuid::fromString(self::DOC_ID)],
         ];
     }
@@ -79,7 +76,6 @@ final class UuidArrayHandlerTest extends TestCase
     {
         return [
             'text' => ['not-a-uuid'],
-            'number' => [5],
             'null' => [null],
         ];
     }

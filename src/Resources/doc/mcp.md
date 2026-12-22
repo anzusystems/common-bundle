@@ -2,7 +2,8 @@
 
 Opt-in MCP (Model Context Protocol) server infrastructure built on [symfony/mcp-bundle](https://github.com/symfony/mcp-bundle),
 including three diagnostic log tools (`search_app_logs`, `search_audit_logs`, `get_logs_by_context`) that read the
-bundle's own `appLogs`/`auditLogs` mongo collections plus a dedicated capped `mcpLogs` collection of MCP tool calls.
+bundle's own `appLogs`/`auditLogs` mongo collections plus a dedicated capped `mcpLogs` collection of MCP tool calls, or
+the `apiLogs` collection instead of it with `api_log.enabled: true` (see [API log](#api-log)).
 
 The section is disabled by default. A project that does not enable it needs no new packages, env variables or
 infrastructure after a bundle upgrade.
@@ -68,6 +69,19 @@ infrastructure after a bundle upgrade.
    `session` store of the configured server, so the McpBundle `session` config needs no host-side value.
    `allowed_hosts` stays on this side rather than in the McpBundle `http.allowed_hosts`, because that option is
    validated as an array at compile time and an env-driven list is still an unresolved placeholder by then.
+
+   The `api_log` section sits next to `mcp` and is registered whenever `logs` is enabled (see [API log](#api-log)):
+   ```yaml
+   anzu_systems_common:
+       api_log:
+           enabled: '%env(bool:ANZU_API_LOG_ENABLED)%'
+           mongo:
+               collection: 'apiLogs'
+           rejected_request_rate_limiter: 'limiter.mcp_rejected_request_log'
+   ```
+   `enabled` only switches the sending: the worker, the command and the reading services exist with `false` too. It is
+   a scalar so that an env placeholder passes the `prepend()` processing. The `mongo` connection options (`uri`,
+   `username`, `password`, `database`, `ssl`) default to the `logs.journal.mongo` connection.
 4. Import the MCP route (`config/routes/mcp.php`) and allow it on the MCP host, see [MCP host and pod](#mcp-host-and-pod):
    ```php
    $routes
@@ -78,9 +92,10 @@ infrastructure after a bundle upgrade.
 5. Secure the MCP endpoint with a firewall. The endpoint has no authentication on its own — pair it with the
    personal access token authentication from [anzusystems/auth-bundle](https://github.com/anzusystems/auth-bundle)
    or any other authenticator.
-6. Create the capped mongo collection during deploy:
+6. Create the capped mongo collection and the API log collection with its indexes during deploy:
    ```console
    $ bin/console anzu:mcp:create-log-collection
+   $ bin/console anzu:api-log:create-collection
    ```
 7. Optionally register a monolog handler for the `mcp` channel (the bundle prepends the channel itself).
 
@@ -98,7 +113,8 @@ infrastructure after a bundle upgrade.
   and configured `tool_error_exceptions` into `CallToolResult`s with `isError: true` (any other exception into one that
   names the `contextId` of the request, logged with the exception), refuses write tools in read-only
   mode, includes a successful write tool call in the audit log, logs every call (with the serialized input as
-  `params`) to the monolog `mcp` channel and to the `mcpLogs` capped collection (see below). With `write_confirmation` it
+  `params`) to the monolog `mcp` channel and to the `mcpLogs` capped collection (see below); with
+  `api_log.enabled: true` the call goes to `apiLogs` instead of `mcpLogs`, see [API log](#api-log). With `write_confirmation` it
   asks the user to confirm a write when the client can answer, see "Write confirmation" below. The tool itself stays a plain invokable service
   with only its own dependencies.
 * `McpWriteToolGuard` — the write grant, read-only mode and one write per request.
@@ -106,6 +122,7 @@ infrastructure after a bundle upgrade.
   like, see "Write confirmation" below.
 * `McpDeleteGuard` — the rule of deleting an entity through MCP, see "Delete tools" below.
 * `McpToolCallLogger` and `McpToolErrorResolver` — the call log and the `tool_error_exceptions` map of the handler.
+* `McpRejectedRequestListener` — writes `accessDenied` (403) and `rateLimited` (429) of the MCP route to the API log.
 * `StrictToolArgumentsRequestHandler` — answers a call of a granted tool with unknown arguments by a tool error that lists
   the allowed ones and logs it. It runs before the SDK validates the arguments against the schema; a tool the user may not
   call is left to that validation, whose error does not list them.
@@ -368,8 +385,8 @@ enabled `mcp` section without `log_tools_permission` fails at compile time.
 
 * `tools/call` of a tool the current user may not use returns a tool error result (`isError: true` with
   `{"error": "Access denied — …"}`) from `McpToolReferenceHandler` before the tool runs, and the denied call is
-  written to the `mcpLogs` collection with the error (so every tool is declared by `#[AsMcpTool]`, as the bundle tools
-  are).
+  written to the `mcpLogs` collection, with `api_log.enabled: true` to `apiLogs`, with the error (so every tool is
+  declared by `#[AsMcpTool]`, as the bundle tools are).
 * `tools/list` returns only the tools the current user may call — the filter runs after registry pagination, so a
   page may come back with fewer tools (even none) while `nextCursor` is still set; clients follow the cursor as usual.
 
@@ -520,8 +537,8 @@ needs a preview, so the user sees what it saves. The bundle cannot check that a 
 stays visible in the attribute for a review.
 
 It stays a write tool: a token gets it only by name, read-only mode refuses it, it counts as the one write of an HTTP
-request, a successful call reaches the audit log and every call has a row in `mcpLogs`. Its input is a plain request
-without `previewHash`.
+request, a successful call reaches the audit log and every call has a row in `mcpLogs`, with `api_log.enabled: true` in
+`apiLogs`. Its input is a plain request without `previewHash`.
 
 Nothing slows it down but its limit, so it must name a `rateLimiter`. The limit takes one token before the tool runs, also
 when the tool then refuses the call, because without a preview the handler cannot know whether the call changes
@@ -572,7 +589,7 @@ capability and take the preview path. The answer is not one-time: a client that 
 again.
 
 The round that only asks has no row in `mcpLogs`, only `Mcp tool confirmation asked.` in the `mcp` channel, with `tool`,
-`userId`, `params` and `durationMs`. `Mcp tool call.` and `mcpLogs` have the `client` field: the client name from the
+`userId`, `params` and `durationMs`. With `api_log.enabled: true` it is a `confirmation` record in `apiLogs`. `Mcp tool call.` and `mcpLogs` have the `client` field: the client name from the
 request on revision 2026-07-28, from the session on a handshake revision, otherwise `null`. The client reports this name
 about itself, nobody checks it.
 
@@ -582,7 +599,8 @@ registered under the id `McpConnectionProviderInterface` (`anzusystems/auth-bund
 and personal access tokens), whose `provideConnection()` returns a `McpConnection` or `null` for a request without an MCP
 connection. Without such a service, or with `null`, the four fields are `null`; a token is never logged. A host can
 store the `McpConnection` with the data a write tool changes: it serializes as an object with `authMethod`, `id`,
-`clientId` and `clientName`.
+`clientId` and `clientName`. `McpConnection::getKey()` is the key of the connection, `"{authMethod}:{id}"`, the same as
+`ApiLogCredential::getKey()` of its API log records.
 
 `McpCompilerPass` sets three things on the server builder, and it does nothing when the server has no builder:
 
@@ -884,6 +902,117 @@ A cursor the tool did not return for the same arguments throws `InvalidCursorExc
 answers it as an invalid `cursor` argument: `Invalid arguments: cursor: The cursor is not a nextCursor of this list …`
 (`McpToolErrorResolver::CURSOR_ARGUMENT`, `InvalidCursorException::MESSAGE`).
 
+## API log
+
+With `api_log.enabled: true` the bundle writes one record per event of the MCP API to the `apiLogs` collection of the
+journal database, and no longer to `mcpLogs`; the `mcp` monolog channel stays. With `false` nothing is sent. The hourly
+summary and its recompute built on this collection are described in [API usage summary](api_usage.md).
+
+| `event` | Written by | Where |
+|---|---|---|
+| `toolCall` | this bundle | `McpToolReferenceHandler`, `StrictToolArgumentsRequestHandler` |
+| `confirmation` | this bundle | the round of a write that only asks for confirmation |
+| `authFailure` | the auth bundle | `ApiLogCollector::recordAuthFailure()` |
+| `accessDenied`, `rateLimited` | this bundle | `McpRejectedRequestListener` on `kernel.response`, a 403 or a 429 of the MCP route |
+| `connection` | the auth bundle | `ApiLogCollector::recordConnectionEvent()` after a connection is created or revoked |
+
+`ApiLogCollector` is the only place where a record is made. During a request it keeps the records and sends one
+`ApiLogMessage` per record after the response (`kernel.terminate`), with `httpStatus`, `ip`, `country`, `asn` and
+`userAgent` of the main request. Outside a request (a command, a worker) it sends at once. `_id` and `datetime` are made
+together when the event is recorded, but the `_id` may be slightly older, so the `_id` range of a query starts
+`MongoHelper::ID_LOWER_BOUND_SLACK` before the window. The message goes to the `logs.messenger_transport` (the bundle
+adds the routing); `ApiLogMessageHandler` inserts the document with `_id` from the message and takes a duplicate key
+(11000) as a repeated delivery.
+
+Fields of a document: `_id`, `datetime`, `channel` (`ApiLogChannel`), `event` (`ApiLogEvent`), `contextId`, `subject`
+(`{type: "user", id}`), `userId`, `credential` (`{type: McpAuthMethod, id, name, clientId}`), `client` (`{name, version}`
+from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogConnectionOperation` of a `connection`),
+`params`, `outcome` (`ApiLogOutcome`), `httpStatus`, `errorCode`, `error` (500 characters at most), `failureReason`,
+`tokenKind`, `write`, `durationMs`, `responseBytes` (the length of the text content of that call's result), `ip`,
+`country`, `asn` and `userAgent` (300 characters at most). `ApiLog` owns the field names and the limits.
+
+* Never written: a token or any part of it, the body of a response, `initialize` and `tools/list`.
+* `params`: every text 1 000 characters at most, an infinite number (`1e999`) as the text `INF`, an empty key and a
+  null byte in a key as the character `U+FFFD`; when the whole JSON is longer than `ApiLog::PARAMS_MAX_BYTES`
+  (16 384 bytes) or nested deeper than `ApiLog::PARAMS_MAX_DEPTH` (99 levels), it is replaced by
+  `{"_truncatedBytes": <length>}`.
+* `country` is the `CF-IPCountry` header when it has two letters or digits, `asn` the `X-Client-Asn` header when it is
+  a whole number; both are `null` without the header.
+* In a batch request each tool call has its own record; `contextId` and `httpStatus` are shared by the request.
+
+`errorCode` of a `toolCall` is a `McpToolErrorCode`, and its `outcome` follows from it:
+
+| `errorCode` | `outcome` | Cause |
+|---|---|---|
+| `toolNotGranted` | `denied` | the token or the user may not call the tool (`McpToolAccessRejectedException`, `McpWriteRejectedException::createNotGranted()`) |
+| `accessDenied` | `denied` | `AccessDeniedException` of the tool |
+| `writeLimitExceeded` | `limited` | the write limit of the token (`McpWriteRejectedException::createRateLimitExceeded()`) |
+| `rejected` | `error` | another `McpToolCallRejectedException` |
+| `invalidInput` | `error` | invalid or unknown arguments, `ValidationException`, an invalid cursor |
+| `backendError` | `error` | an exception of `tool_error_exceptions` |
+| `internalError` | `error` | any other exception |
+| `toolError` | `error` | the tool returned an error result itself |
+
+A call without an error has `outcome: ok` and no `errorCode`. A `McpToolCallRejectedException` gets its code in the
+constructor and exposes it as the read-only `$errorCode`; a subclass of the host without a code has `rejected`.
+
+`anzu:api-log:create-collection` creates the collection and these indexes; another run changes nothing, and a different
+TTL is changed with `collMod`:
+
+1. `{datetime: 1}` with `expireAfterSeconds` of `ApiLog::RETENTION_DAYS` (31 days);
+2. `{userId: 1, _id: -1}`, `{"credential.type": 1, "credential.id": 1, _id: -1}` and `{ip: 1, _id: -1}`: the call list
+   is sorted by `_id` only, so the index covers the filter and the sort and the query stops after `limit + 1` documents;
+3. `{contextId: 1}`;
+4. `{datetime: -1}` with `partialFilterExpression: {event: "authFailure"}`: the rejected authentications grouped by IP.
+
+`operation`, `credential.name`, `outcome` and `event` have no index: their values are not selective, the `_id` range
+bounds the query, and each index would be written with every record.
+
+`api_log.rejected_request_rate_limiter` is the service id of a `RateLimiterFactoryInterface` that limits the records
+of rejected requests; the host sets the count and the interval. `ApiLogRecordLimiter::isAccepted(string $key)` consumes
+one token of it for the key: `false` means the record is not written. Without the option every record is accepted, and
+an unavailable lock of the limiter accepts the record too. `McpRejectedRequestListener` keys the `accessDenied` and
+`rateLimited` records by `"{event}:{userId}"` or, without a user, `"{event}:{network}"`, where the network is
+`ClientIpHelper::createNetworkKey()`: the IPv4 address or the IPv6 /64 network of the client.
+
+For other bundles:
+
+* `ApiLogRecordLimiter` is a public service whenever the bundle is loaded, also with `logs` or `api_log` disabled. A
+  bundle that writes its own records checks it before it creates one, with a key of its own that does not overlap the
+  keys above.
+
+* `ApiLogCollector::recordAuthFailure(ApiLogAuthFailure)` and `recordConnectionEvent(McpConnection, int $userId,
+  ApiLogConnectionOperation, ?array $params = null)`. The collector is a service whenever the bundle is loaded, also with
+  `logs` or `api_log` disabled; then it sends nothing.
+* An authenticator calls `recordAuthFailure()` from its `onAuthenticationFailure()` when its own write limit accepts the
+  record; this bundle does not listen to `LoginFailureEvent`.
+* `AuditLogResourceHelper::excludeContentFromLogs()` keeps a request body with a secret out of the app and audit logs.
+
+`ApiLogFinder` reads the collection for an admin API: `findCalls(ApiLogCallFilter)` and
+`findCallsByUser(ApiLogMyCallFilter, int $userId)` (newest first, `ApiInfiniteResponseList<ApiLog>`),
+`findAuthFailureIpGroups(ApiLogAuthFailureFilter)` (`ApiLogAuthFailureIpGroup`, by count) and `findHourlyGroups()` for the
+summary. The filters in `Log\Model\Filter` are request DTOs a controller takes with `#[SerializeParam]` from the query:
+
+* `ApiLogCallFilter` and `ApiLogMyCallFilter` (`AbstractApiLogCallFilter`): `channel`, `from`, `to`, `credentialType`,
+  `credentialId`, `credentialName`, `operation`, `ip`, `outcomes`, `events`, `contextIds` (50 values at most), `limit`
+  and `offset`; `ApiLogCallFilter` also `userId`. `findCallsByUser()` always takes the user from its argument and
+  returns only `toolCall`, `confirmation`, `rateLimited` and `accessDenied` records: all four without `events`, other
+  requested events are dropped, and the list is empty when none is left. The other events of a user can hold the data of
+  somebody else, e.g. the ID, IP and User-Agent of an admin who revoked the connection.
+* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`. Without `failureReasons` the
+  groups leave out `missingToken`, the first request of a client that is only about to connect.
+
+A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take
+`outcomes[]=ok&outcomes[]=error`, `contextIds` and `failureReasons` only the commas. An unknown enum value or date fails
+the deserialization with a 422. `limit` (1–100, 20 by default), `offset` (at least 0) and the 50 `contextIds` are
+`#[Assert]` constraints: `ApiLogFinder` validates the filter before the query, and a value out of range is a 422 too. An
+unknown parameter is ignored and the order is fixed. The window starts at `from`, at most `ApiLog::RETENTION_DAYS` back,
+and ends at `to` or now; the channel defaults to `mcp`.
+
+Deployment: deploy the release with `enabled: false` first, so every worker knows `ApiLogMessage`, then turn it on.
+Before a revert set `enabled: false`, deploy and wait until the log transport is empty; an older worker cannot decode
+the message.
+
 ## Log query bounds
 
 The log repositories behind the diagnostic tools (`JournalLogRepository::findLatest()`, `AuditLogRepository::findLatest()`,
@@ -901,6 +1030,12 @@ narrows the scan. Assumptions behind the bounds:
 * For selective filters (`contextId`, `onlyErrors`) over large windows the scan still fetches every document in the `_id`
   range until `limit` is filled, guarded only by `mongo_query_max_time_ms`; a compound `{ 'context.contextId': 1, _id: -1 }`
   index on `appLogs` / `auditLogs` is the real fix for by-context lookups on busy collections.
+* `apiLogs` gets its `_id` together with `datetime`, but the `_id` may be slightly older, so its `_id` range also starts
+  `MongoHelper::ID_LOWER_BOUND_SLACK` before the window. It has no margin above. With `api_log.enabled: true`,
+  `get_logs_by_context` reads the tool calls from `apiLogs` instead of `mcpLogs`, in the same output shape. They are
+  sorted by `datetime`, because an `_id` has no order within one second.
+  The tool reads only the collection the switch selects: after `api_log.enabled` changes, an empty `mcpToolCalls` does
+  not mean that there was no call before the change.
 
 ## Existing ids
 

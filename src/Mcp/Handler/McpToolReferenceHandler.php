@@ -12,12 +12,14 @@ use AnzuSystems\CommonBundle\Mcp\Factory\McpPreviewHashFactory;
 use AnzuSystems\CommonBundle\Mcp\Log\McpToolCallLogger;
 use AnzuSystems\CommonBundle\Mcp\McpToolDefinitions;
 use AnzuSystems\CommonBundle\Mcp\Model\McpPreviewHashAwareInterface;
+use AnzuSystems\CommonBundle\Mcp\Model\McpToolError;
 use AnzuSystems\CommonBundle\Mcp\Model\McpToolSignature;
 use AnzuSystems\CommonBundle\Mcp\Model\McpWritePreviewInterface;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Mcp\Security\McpInputEnricherInterface;
 use AnzuSystems\CommonBundle\Mcp\Security\McpToolAccessChecker;
 use AnzuSystems\CommonBundle\Mcp\Security\McpWriteToolGuard;
+use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\Contracts\AnzuApp;
 use AnzuSystems\SerializerBundle\Serializer;
 use Doctrine\ORM\OptimisticLockException;
@@ -113,6 +115,8 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
         $toolName = $reference->tool->name;
         $params = [];
         $error = null;
+        $errorCode = null;
+        $result = null;
         $confirmationRequest = null;
 
         try {
@@ -134,27 +138,36 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
             );
             if ($result->isError) {
                 $error = $this->resolveResultError($result);
+                $errorCode = McpToolErrorCode::ToolError;
             }
 
             return $result;
         } catch (Throwable $exception) {
-            $error = $this->resolveErrorMessage($toolName, $exception);
-            if (is_string($error)) {
-                return self::createErrorResult($error);
+            $toolError = $this->resolveError($toolName, $exception);
+            if ($toolError instanceof McpToolError) {
+                $error = $toolError->message;
+                $errorCode = $toolError->errorCode;
+                $result = self::createErrorResult($error);
+
+                return $result;
             }
             $error = sprintf(self::UNHANDLED_ERROR_FORMAT, $exception::class);
+            $errorCode = McpToolErrorCode::InternalError;
             // The SDK answers it with -32021, which asks the client to retry with the capability declared.
             if ($exception instanceof MissingRequiredClientCapabilityException) {
                 throw $exception;
             }
             $this->toolCallLogger->logBackendFailure($toolName, $exception);
+            $result = self::createErrorResult(sprintf(self::UNHANDLED_ERROR_MESSAGE_FORMAT, AnzuApp::getContextId()));
 
-            return self::createErrorResult(sprintf(self::UNHANDLED_ERROR_MESSAGE_FORMAT, AnzuApp::getContextId()));
+            return $result;
         } finally {
             $this->logResult(
                 toolName: $toolName,
                 params: $params,
                 error: $error,
+                errorCode: $errorCode,
+                result: $result,
                 confirmationRequest: $confirmationRequest,
                 startedAt: $startedAt,
                 arguments: $arguments,
@@ -228,13 +241,20 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
         string $toolName,
         array $params,
         ?string $error,
+        ?McpToolErrorCode $errorCode,
+        ?CallToolResult $result,
         ?InputRequiredResult $confirmationRequest,
         int $startedAt,
         array $arguments,
     ): void {
         $durationMs = (int) round((hrtime(true) - $startedAt) / 1_000_000);
         if ($confirmationRequest instanceof InputRequiredResult) {
-            $this->toolCallLogger->logConfirmationAsked(toolName: $toolName, params: $params, durationMs: $durationMs);
+            $this->toolCallLogger->logConfirmationAsked(
+                toolName: $toolName,
+                params: $params,
+                durationMs: $durationMs,
+                session: $arguments[self::SESSION_ARGUMENT],
+            );
 
             return;
         }
@@ -242,7 +262,9 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
             toolName: $toolName,
             params: $params,
             error: $error,
+            errorCode: $errorCode,
             durationMs: $durationMs,
+            result: $result,
             session: $arguments[self::SESSION_ARGUMENT],
         );
     }
@@ -388,18 +410,14 @@ final readonly class McpToolReferenceHandler implements ReferenceHandlerInterfac
         throw McpToolArgumentsInputException::createInvalidArguments($this->toolErrorResolver->resolveViolationsMessage($violations));
     }
 
-    private function resolveErrorMessage(string $toolName, Throwable $exception): ?string
+    private function resolveError(string $toolName, Throwable $exception): ?McpToolError
     {
-        $message = $this->toolErrorResolver->resolveRejectionMessage($exception);
-        if (is_string($message)) {
-            return $message;
-        }
-        $message = $this->toolErrorResolver->resolveBackendMessage($exception);
-        if (is_string($message)) {
+        $toolError = $this->toolErrorResolver->resolveError($exception);
+        if ($toolError?->errorCode->is(McpToolErrorCode::BackendError) ?? false) {
             $this->toolCallLogger->logBackendFailure($toolName, $exception);
         }
 
-        return $message;
+        return $toolError;
     }
 
     private function resolveResultError(CallToolResult $result): string

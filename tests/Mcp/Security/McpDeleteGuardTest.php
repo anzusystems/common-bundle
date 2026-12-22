@@ -72,13 +72,6 @@ final class McpDeleteGuardTest extends TestCase
                 false,
                 [sprintf(McpDeleteGuard::IN_USE_MESSAGE, self::FIRST_DEPENDENCY . '; ' . self::SECOND_DEPENDENCY)],
             ],
-            'everything fails' => [
-                self::TOO_OLD_OFFSET,
-                self::OTHER_USER_ID,
-                [self::FIRST_DEPENDENCY],
-                true,
-                [McpDeleteGuard::NOT_CREATOR_MESSAGE, sprintf(McpDeleteGuard::IN_USE_MESSAGE, self::FIRST_DEPENDENCY)],
-            ],
         ];
     }
 

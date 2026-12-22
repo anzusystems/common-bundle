@@ -18,6 +18,8 @@ use AnzuSystems\CommonBundle\Event\Listener\ConsoleExceptionListener;
 use AnzuSystems\CommonBundle\Event\Listener\ExceptionListener;
 use AnzuSystems\CommonBundle\Event\Listener\LockReleaseListener;
 use AnzuSystems\CommonBundle\Event\Subscriber\CommandLockSubscriber;
+use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\RateLimiter\ApiLogRecordLimiter;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetCursorCodec;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetIndexResolver;
 use AnzuSystems\CommonBundle\Pagination\Keyset\KeysetPaginator;
@@ -36,6 +38,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
@@ -63,6 +66,18 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(LockReleaseListener::class)
         ->arg('$resourceLocker', service(ResourceLocker::class))
         ->tag('kernel.event_listener', ['event' => KernelEvents::TERMINATE])
+    ;
+
+    $services->set(ApiLogCollector::class)
+        ->arg('$messageBus', service(MessageBusInterface::class))
+        ->arg('$requestStack', service('request_stack'))
+        ->arg('$enabled', param(ApiLogCollector::ENABLED_PARAM))
+        ->tag('kernel.reset', ['method' => 'reset'])
+    ;
+
+    $services->set(ApiLogRecordLimiter::class)
+        ->arg('$rateLimiterFactory', null)
+        ->public()
     ;
 
     $services->set(CommandLockSubscriber::class)

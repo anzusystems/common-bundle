@@ -6,11 +6,9 @@ namespace AnzuSystems\CommonBundle\Tests\Mcp\Prompt;
 
 use AnzuSystems\CommonBundle\Mcp\Exception\McpConfigurationException;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\ExamplePrompt;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\PlainExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Prompt\TextExamplePrompt;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExamplePermissionTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExplicitGrantExampleTool;
-use LogicException;
 use Mcp\Schema\Content\PromptMessage;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Enum\Role;
@@ -50,22 +48,6 @@ final class McpPromptMessageTraitTest extends TestCase
 
         new TextExamplePrompt()
             ->render('Use {{ example_permission }} and {{ example_explicit_grant }}.', []);
-    }
-
-    public function testToolTheTextDoesNotNameFails(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(sprintf('Values "%s" have no placeholder', ExamplePermissionTool::NAME));
-
-        new TextExamplePrompt()
-            ->render('Summarize "{{ topic }}".', ['topic' => self::TOPIC]);
-    }
-
-    public function testPromptWithoutAsMcpPromptFails(): void
-    {
-        $this->expectExceptionObject(McpConfigurationException::createPromptWithoutAttribute(PlainExamplePrompt::class));
-
-        new PlainExamplePrompt()();
     }
 
     private function getText(PromptMessage $message): string

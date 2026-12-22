@@ -4,14 +4,24 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use AnzuSystems\CommonBundle\Command\CreateApiLogCollectionCommand;
 use AnzuSystems\CommonBundle\Domain\User\CurrentAnzuUserProvider;
+use AnzuSystems\CommonBundle\Event\Listener\ApiLogSendListener;
 use AnzuSystems\CommonBundle\Event\Subscriber\AuditLogSubscriber;
+use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
+use AnzuSystems\CommonBundle\Log\Factory\ApiLogHourlyGroupFactory;
 use AnzuSystems\CommonBundle\Log\Factory\LogContextFactory;
+use AnzuSystems\CommonBundle\Log\Finder\ApiLogFinder;
 use AnzuSystems\CommonBundle\Log\LogFacade;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogHourlyRepository;
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
+use AnzuSystems\CommonBundle\Log\Resolver\UserAgentFamilyResolver;
+use AnzuSystems\CommonBundle\Messenger\Handler\ApiLogMessageHandler;
 use AnzuSystems\CommonBundle\Messenger\Handler\AuditLogMessageHandler;
 use AnzuSystems\CommonBundle\Messenger\Handler\JournalLogMessageHandler;
+use AnzuSystems\CommonBundle\Messenger\Message\ApiLogMessage;
 use AnzuSystems\CommonBundle\Messenger\Message\AuditLogMessage;
 use AnzuSystems\CommonBundle\Messenger\Message\JournalLogMessage;
 use AnzuSystems\CommonBundle\Messenger\Middleware\ContextIdentityMiddleware;
@@ -20,8 +30,10 @@ use AnzuSystems\CommonBundle\Monolog\ContextProcessor;
 use AnzuSystems\CommonBundle\Monolog\LogContextContentProcessor;
 use AnzuSystems\CommonBundle\Repository\Mongo\AbstractAnzuMongoRepository;
 use AnzuSystems\CommonBundle\Serializer\Service\BsonConverter;
+use AnzuSystems\CommonBundle\Validator\Validator;
 use AnzuSystems\SerializerBundle\Metadata\MetadataRegistry;
 use AnzuSystems\SerializerBundle\Serializer;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 return static function (ContainerConfigurator $configurator): void {
@@ -98,4 +110,40 @@ return static function (ContainerConfigurator $configurator): void {
     ;
 
     $services->set(ContextIdentityMiddleware::class);
+
+    $services->set(ApiLogSendListener::class)
+        ->arg('$apiLogCollector', service(ApiLogCollector::class))
+        ->tag('kernel.event_listener', ['event' => KernelEvents::TERMINATE])
+    ;
+
+    $services->set(ApiLogMessageHandler::class)
+        ->arg('$apiLogCollection', service('anzu_mongo_api_log_collection'))
+        ->tag('messenger.message_handler', ['handler' => ApiLogMessage::class])
+    ;
+
+    $services->set(ApiLogRepository::class)
+        ->arg('$apiLogCollection', service('anzu_mongo_api_log_collection'))
+        ->arg('$queryMaxTimeMs', param('anzu_systems_common.mongo_query_max_time_ms'))
+    ;
+
+    $services->set(ApiLogHourlyGroupFactory::class);
+
+    $services->set(ApiLogHourlyRepository::class)
+        ->arg('$apiLogCollection', service('anzu_mongo_api_log_collection'))
+        ->arg('$apiLogHourlyGroupFactory', service(ApiLogHourlyGroupFactory::class))
+    ;
+
+    $services->set(ApiLogFinder::class)
+        ->arg('$apiLogRepository', service(ApiLogRepository::class))
+        ->arg('$apiLogHourlyRepository', service(ApiLogHourlyRepository::class))
+        ->arg('$validator', service(Validator::class))
+    ;
+
+    $services->set(UserAgentFamilyResolver::class);
+
+    $services->set(CreateApiLogCollectionCommand::class)
+        ->arg('$apiLogDatabase', service('anzu_mongo_api_log_database'))
+        ->arg('$apiLogCollectionName', null)
+        ->tag('console.command')
+    ;
 };

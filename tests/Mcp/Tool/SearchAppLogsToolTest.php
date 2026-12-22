@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Tool;
 
+use AnzuSystems\CommonBundle\Log\Repository\ApiLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\AuditLogRepository;
 use AnzuSystems\CommonBundle\Log\Repository\JournalLogRepository;
 use AnzuSystems\CommonBundle\Mcp\Log\McpLogFinder;
@@ -73,6 +74,8 @@ final class SearchAppLogsToolTest extends AnzuKernelTestCase
             mcpLogRepository: new McpLogRepository($journalLogCollection),
             dateWindowResolver: new McpDateWindowResolver(),
             contextIdResolver: new McpContextIdResolver(),
+            apiLogRepository: $container->get(ApiLogRepository::class),
+            apiLogEnabled: false,
         ));
     }
 

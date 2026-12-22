@@ -12,6 +12,7 @@ final class AuditLogResourceHelper
     public const string RESOURCE_NAME_ATTR_NAME = '_audit_log_resource_name';
     public const string RESOURCE_ID_ATTR_NAME = '_audit_log_resource_id';
     public const string RESOURCE_EXCLUDE_ATTR_NAME = '_audit_log_resource_exclude';
+    public const string CONTENT_EXCLUDE_ATTR_NAME = '_log_content_exclude';
 
     public static function setResource(
         Request $request,
@@ -46,5 +47,10 @@ final class AuditLogResourceHelper
         Request $request
     ): void {
         $request->attributes->remove(self::RESOURCE_EXCLUDE_ATTR_NAME);
+    }
+
+    public static function excludeContentFromLogs(Request $request): void
+    {
+        $request->attributes->set(self::CONTENT_EXCLUDE_ATTR_NAME, true);
     }
 }

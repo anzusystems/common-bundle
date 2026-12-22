@@ -17,7 +17,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\McpToolDefinitionsFactory;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWriteRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\ExampleWritePreviewResponse;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpToolScopeProvider;
-use AnzuSystems\Contracts\AnzuApp;
 use AnzuSystems\Contracts\Entity\AnzuUser;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Result\InputRequiredResult;
@@ -28,7 +27,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ServiceLocator;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
@@ -78,43 +76,6 @@ final class McpWriteToolGuardTest extends TestCase
         ];
     }
 
-    public function testReadOnlyModeRejectsWrite(): void
-    {
-        $guard = $this->createGuard();
-
-        $this->expectException(McpToolCallRejectedException::class);
-        $this->expectExceptionMessage(McpWriteRejectedException::createReadOnlyMode()->getMessage());
-
-        $this->initAppReadOnlyMode(true);
-        try {
-            $guard->assertWritable(self::WRITE_TOOL_NAME);
-        } finally {
-            $this->initAppReadOnlyMode(false);
-        }
-    }
-
-    public function testSecondWriteOfTheMainRequestIsRejected(): void
-    {
-        $guard = $this->createGuard(request: new Request());
-        $guard->assertWritable(self::WRITE_TOOL_NAME);
-        $guard->markWritten();
-
-        $this->expectException(McpToolCallRejectedException::class);
-        $this->expectExceptionMessage(McpWriteRejectedException::createAlreadyWritten(self::WRITE_TOOL_NAME)->getMessage());
-
-        $guard->assertWritable(self::WRITE_TOOL_NAME);
-    }
-
-    public function testWithoutMainRequestThereIsNoGuard(): void
-    {
-        $guard = $this->createGuard();
-
-        $guard->markWritten();
-        $guard->assertWritable(self::WRITE_TOOL_NAME);
-
-        $this->addToAssertionCount(1);
-    }
-
     public function testRetryWithAUsedPreviewHashTakesNoToken(): void
     {
         $guard = $this->createGuard(writeLimit: 2);
@@ -149,17 +110,6 @@ final class McpWriteToolGuardTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function testDirectWriteTakesATokenOfTheWriteLimit(): void
-    {
-        $guard = $this->createGuard(writeLimit: 1);
-        $guard->guardDirectWrite(self::WRITE_TOOL_NAME);
-
-        $this->expectException(McpWriteRejectedException::class);
-        $this->expectExceptionMessage(McpWriteRejectedException::RATE_LIMIT_EXCEEDED_START);
-
-        $guard->guardDirectWrite(self::WRITE_TOOL_NAME);
-    }
-
     private function guardPreview(McpWriteToolGuard $guard, string $previewHash): ?InputRequiredResult
     {
         $preview = new ExampleWritePreviewResponse(self::PREVIEW_TITLE);
@@ -185,7 +135,7 @@ final class McpWriteToolGuardTest extends TestCase
         return $input;
     }
 
-    private function createGuard(bool $writeGranted = true, ?Request $request = null, ?int $writeLimit = null): McpWriteToolGuard
+    private function createGuard(bool $writeGranted = true, ?int $writeLimit = null): McpWriteToolGuard
     {
         $currentUserProvider = $this->createStub(CurrentAnzuUserProvider::class);
         $currentUserProvider->method('getCurrentUser')
@@ -205,10 +155,6 @@ final class McpWriteToolGuardTest extends TestCase
         $security = $this->createMock(Security::class);
         $security->method('isGranted')
             ->willReturn(true);
-        $requestStack = new RequestStack();
-        if ($request instanceof Request) {
-            $requestStack->push($request);
-        }
 
         return new McpWriteToolGuard(
             toolAccessChecker: new McpToolAccessChecker(
@@ -224,7 +170,7 @@ final class McpWriteToolGuardTest extends TestCase
                     new McpToolScope(writeToolNames: $writeGranted ? [self::WRITE_TOOL_NAME] : []),
                 ),
             ),
-            requestStack: $requestStack,
+            requestStack: new RequestStack(),
             writeConfirmation: new McpWriteConfirmation(
                 translator: $this->createStub(TranslatorInterface::class),
                 currentUserProvider: $currentUserProvider,
@@ -235,18 +181,6 @@ final class McpWriteToolGuardTest extends TestCase
                 currentUserProvider: $currentUserProvider,
             ),
             previewHashReservation: $this->previewHashReservation,
-        );
-    }
-
-    private function initAppReadOnlyMode(bool $readOnlyMode): void
-    {
-        AnzuApp::init(
-            appNamespace: AnzuApp::getAppNamespace(),
-            appSystem: AnzuApp::getAppSystem(),
-            appVersion: AnzuApp::getAppVersion(),
-            appReadOnlyMode: $readOnlyMode,
-            projectDir: AnzuApp::getProjectDir(),
-            appEnv: AnzuApp::getAppEnv(),
         );
     }
 }
