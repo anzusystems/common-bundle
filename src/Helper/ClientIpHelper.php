@@ -13,9 +13,6 @@ final class ClientIpHelper
     private const int IPV4_ANONYMIZED_BYTES = 0;
     private const int IPV6_ANONYMIZED_BYTES = 8;
 
-    /**
-     * A request without a client IP gets an empty key, so all such requests share one limit.
-     */
     public static function createNetworkKey(?Request $request): string
     {
         $clientIp = $request?->getClientIp();

@@ -23,7 +23,6 @@ final readonly class ApiLogMessageHandler
         try {
             $this->apiLogCollection->insertOne(ApiLog::createDocument($message->id, $message->record));
         } catch (BulkWriteException $exception) {
-            // Pub/Sub delivers a message again when its acknowledgement got lost; the record is already written.
             if ($this->isDuplicateKey($exception)) {
                 return;
             }

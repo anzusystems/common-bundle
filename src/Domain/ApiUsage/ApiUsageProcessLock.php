@@ -12,7 +12,6 @@ use AnzuSystems\CommonBundle\Util\ResourceLocker;
 final readonly class ApiUsageProcessLock
 {
     public const string LOCK_NAME = 'api_usage_process';
-    // The lock is renewed before each read of the hourly groups, so it outlasts all their aggregations.
     public const float LOCK_TTL_SECONDS = ApiLogHourlyRepository::HOURLY_GROUPS_AGGREGATIONS * ApiLogFinder::HOURLY_GROUPS_MAX_TIME_MS / 1_000
         + self::ROWS_REPLACE_SECONDS;
 

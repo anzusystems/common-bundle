@@ -423,7 +423,6 @@ final class Configuration implements ConfigurationInterface
                         ->thenInvalid('Invalid api_log usage_hourly_entity_class "%s".')
                     ->end()
                 ->end()
-                // A shorter retention would delete hours that --from can still recompute.
                 ->integerNode('usage_hourly_retention_days')->defaultNull()->min(ApiLog::RETENTION_DAYS)->end()
                 ->scalarNode('rejected_request_rate_limiter')->defaultNull()->end()
             ->end()
