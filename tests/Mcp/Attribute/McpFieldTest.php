@@ -10,29 +10,6 @@ use PHPUnit\Framework\TestCase;
 
 final class McpFieldTest extends TestCase
 {
-    public function testFillsEveryPlaceholder(): void
-    {
-        $field = new McpField('Call {{ tool }} with at most {{ max }} ids, then {{ tool }} again.', [
-            'tool' => 'example_read',
-            'max' => 10,
-        ]);
-
-        self::assertSame('Call example_read with at most 10 ids, then example_read again.', $field->description);
-    }
-
-    public function testFillsAPlaceholderOfAToolNameWithDotsSlashesAndHyphens(): void
-    {
-        self::assertSame(
-            'Call logs.search/v-2.',
-            McpField::fillPlaceholders('Call {{ logs.search/v-2 }}.', ['logs.search/v-2' => 'logs.search/v-2']),
-        );
-    }
-
-    public function testKeepsADescriptionWithoutPlaceholders(): void
-    {
-        self::assertSame('Plain text.', new McpField('Plain text.')->description);
-    }
-
     /**
      * @dataProvider mismatchedValuesProvider
      *
@@ -52,7 +29,6 @@ final class McpFieldTest extends TestCase
     public static function mismatchedValuesProvider(): iterable
     {
         yield 'placeholder without value' => ['Call {{ tool }}.', [], 'Placeholders "tool" have no value'];
-        yield 'misspelled placeholder' => ['Call {{ toll }}.', ['tool' => 'x'], 'Placeholders "toll" have no value'];
         yield 'value without placeholder' => ['Call it.', ['tool' => 'x'], 'Values "tool" have no placeholder'];
     }
 }

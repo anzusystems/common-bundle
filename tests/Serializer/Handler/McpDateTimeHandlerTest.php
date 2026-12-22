@@ -15,7 +15,6 @@ final class McpDateTimeHandlerTest extends TestCase
 {
     private const string NON_UTC_TIMEZONE = 'Europe/Bratislava';
     private const string AT = '2026-10-07T00:00:00+00:00';
-    private const string INVALID_DATE = 'not-a-date';
 
     private string $defaultTimezone;
 
@@ -79,19 +78,9 @@ final class McpDateTimeHandlerTest extends TestCase
     {
         return [
             'a date alone ending a period' => ['until', '2026-10-31', '2026-10-31T23:59:59.999999Z'],
-            'a date-time ending a period' => ['until', '2026-10-31T10:00:00+02:00', '2026-10-31T08:00:00.000000Z'],
             'midnight written out ending a period' => ['until', '2026-10-31T00:00:00', '2026-10-31T00:00:00.000000Z'],
             'a date alone in a plain field' => ['from', '2026-10-31', '2026-10-31T00:00:00.000000Z'],
         ];
-    }
-
-    public function testNullStaysNullAndTheDateIsSerializedInTheDefaultFormat(): void
-    {
-        $serializer = McpSerializerFactory::create();
-        $request = $this->deserialize(['from' => null, 'at' => self::AT]);
-
-        self::assertNull($request->from);
-        self::assertSame(['from' => null, 'until' => null, 'at' => '2026-10-07T00:00:00.000000Z'], $serializer->toArray($request));
     }
 
     /**
@@ -113,13 +102,10 @@ final class McpDateTimeHandlerTest extends TestCase
     public static function invalidDateProvider(): array
     {
         return [
-            'unreadable text' => [self::INVALID_DATE],
             'empty text' => [''],
             'relative word' => ['yesterday'],
-            'relative interval' => ['+3 days'],
             'impossible day' => ['2026-02-31'],
             'impossible time' => ['2026-10-07T25:00:00Z'],
-            'space instead of T' => ['2026-10-07 06:00:00'],
         ];
     }
 

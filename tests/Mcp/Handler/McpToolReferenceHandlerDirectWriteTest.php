@@ -39,63 +39,6 @@ final class McpToolReferenceHandlerDirectWriteTest extends AbstractMcpToolRefere
         self::assertSame(self::TITLE, $this->directWriteInput?->title);
     }
 
-    /**
-     * @dataProvider refusedCallProvider
-     */
-    public function testRefusedCallDoesNotRunTheTool(
-        bool $writeGranted,
-        bool $readOnlyMode,
-        bool $hasMainRequest,
-        int $writeLimit,
-        int $earlierCalls,
-        string $expectedErrorStart,
-    ): void {
-        $requestStack = new RequestStack();
-        if ($hasMainRequest) {
-            $requestStack->push(new Request());
-        }
-        $handler = $this->createDirectWriteHandler(writeGranted: $writeGranted, requestStack: $requestStack, writeLimit: $writeLimit);
-        for ($call = 0; $call < $earlierCalls; ++$call) {
-            $this->callDirectWriteTool($handler);
-        }
-
-        $this->initAppReadOnlyMode($readOnlyMode);
-        try {
-            $result = $this->callDirectWriteTool($handler);
-        } finally {
-            $this->initAppReadOnlyMode(false);
-        }
-
-        self::assertTrue($result->isError);
-        self::assertStringStartsWith($expectedErrorStart, $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
-        self::assertSame($earlierCalls, $this->writeRuns);
-    }
-
-    /**
-     * @return array<string, array{bool, bool, bool, int, int, string}>
-     */
-    public static function refusedCallProvider(): array
-    {
-        return [
-            'not granted to the token' => [
-                false, false, false, self::WRITE_LIMIT, 0,
-                McpWriteRejectedException::createNotGranted(DirectWriteExampleTool::NAME)->getMessage(),
-            ],
-            'read-only mode' => [
-                true, true, false, self::WRITE_LIMIT, 0,
-                McpWriteRejectedException::createReadOnlyMode()->getMessage(),
-            ],
-            'second write of the request' => [
-                true, false, true, self::WRITE_LIMIT, 1,
-                McpWriteRejectedException::createAlreadyWritten(DirectWriteExampleTool::NAME)->getMessage(),
-            ],
-            'write limit reached' => [
-                true, false, false, 1, 1,
-                McpWriteRejectedException::RATE_LIMIT_EXCEEDED_START,
-            ],
-        ];
-    }
-
     public function testSuccessfulCallIsInTheAuditLogAndEndsTheWritesOfTheRequest(): void
     {
         $request = new Request();

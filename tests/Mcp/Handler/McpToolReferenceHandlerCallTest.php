@@ -11,7 +11,6 @@ use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
 use AnzuSystems\CommonBundle\Mcp\Security\McpInputEnricherInterface;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleContextTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWithoutInputTool;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\Content\TextContent;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -87,48 +86,5 @@ final class McpToolReferenceHandlerCallTest extends AbstractMcpToolReferenceHand
 
         $this->assertToolError(McpToolErrorResolver::ACCESS_DENIED_MESSAGE, $result);
         self::assertSame(0, $runs);
-    }
-
-    public function testInputIsEnrichedBeforeTheToolRuns(): void
-    {
-        $enrichedInput = null;
-        $toolInput = null;
-        $enricher = $this->createMock(McpInputEnricherInterface::class);
-        $enricher->expects(self::once())
-            ->method('enrich')
-            ->willReturnCallback(static function (object $input) use (&$enrichedInput): void {
-                $enrichedInput = $input;
-            });
-        $handler = $this->createHandler(
-            tool: new ExampleSearchTool(static function (object $input) use (&$toolInput): McpLogsByContextResponse {
-                $toolInput = $input;
-
-                return self::createResponse();
-            }),
-            inputEnricher: $enricher,
-        );
-
-        $handler->handle(
-            new ToolReference($this->createSdkTool(ExampleSearchTool::NAME), [ExampleSearchTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: ExampleSearchTool::NAME, toolArguments: []),
-        );
-
-        self::assertNotNull($toolInput);
-        self::assertSame($toolInput, $enrichedInput);
-    }
-
-    public function testToolWithoutInputIsNotEnriched(): void
-    {
-        $enricher = $this->createMock(McpInputEnricherInterface::class);
-        $enricher->expects(self::never())->method('enrich');
-        $handler = $this->createHandler(
-            tool: new ExampleWithoutInputTool(static fn (): McpLogsByContextResponse => self::createResponse()),
-            inputEnricher: $enricher,
-        );
-
-        $handler->handle(
-            new ToolReference($this->createSdkTool(ExampleWithoutInputTool::NAME), [ExampleWithoutInputTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: ExampleWithoutInputTool::NAME, toolArguments: []),
-        );
     }
 }

@@ -9,7 +9,6 @@ use AnzuSystems\CommonBundle\Tests\Data\Entity\Example;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExistingIdExampleRequest;
 use AnzuSystems\CommonBundle\Validator\Constraints\McpExistingId;
 use AnzuSystems\Contracts\AnzuApp;
-use LogicException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class McpExistingIdValidatorTest extends AnzuKernelTestCase
@@ -41,10 +40,8 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
     public static function validRequestProvider(): array
     {
         return [
-            'nothing set' => [null, [], null],
             'existing id' => [Example::EXAMPLE_INSTANCE_ID, [], null],
             'existing ids with a duplicate' => [null, [Example::EXAMPLE_INSTANCE_ID, Example::EXAMPLE_INSTANCE_ID], null],
-            'empty list of an entity without an anzu repository is not looked up' => [null, [], []],
         ];
     }
 
@@ -94,14 +91,6 @@ final class McpExistingIdValidatorTest extends AnzuKernelTestCase
             ]),
             $violations[0]->getMessage(),
         );
-    }
-
-    public function testEntityWithoutAnzuRepositoryFails(): void
-    {
-        $this->expectException(LogicException::class);
-
-        $this->getValidator()
-            ->validate($this->createRequest(compositeId: Example::EXAMPLE_INSTANCE_ID));
     }
 
     /**

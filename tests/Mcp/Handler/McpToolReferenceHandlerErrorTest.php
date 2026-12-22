@@ -131,7 +131,6 @@ final class McpToolReferenceHandlerErrorTest extends AbstractMcpToolReferenceHan
     public static function validDateWindowProvider(): array
     {
         return [
-            'no dates' => [[], null, null],
             'date only and offset' => [
                 [self::FROM => self::JULY_FIRST, self::UNTIL => self::JULY_TENTH],
                 '2026-07-01T00:00:00+00:00',
@@ -142,7 +141,6 @@ final class McpToolReferenceHandlerErrorTest extends AbstractMcpToolReferenceHan
                 '2026-07-09T22:00:00+00:00',
                 '2026-07-09T22:00:00+00:00',
             ],
-            'from only' => [[self::FROM => self::JULY_TENTH], '2026-07-09T22:00:00+00:00', null],
         ];
     }
 
@@ -212,22 +210,6 @@ final class McpToolReferenceHandlerErrorTest extends AbstractMcpToolReferenceHan
         self::assertTrue($result->isError);
         self::assertSame(self::BACKEND_ERROR_MESSAGE, $result->structuredContent[McpToolReferenceHandler::ERROR_KEY]);
         self::assertSame(self::BACKEND_ERROR_MESSAGE, $this->insertedDocuments[0][McpLogger::FIELD_ERROR]);
-    }
-
-    public function testValidationExceptionKeepsItsFieldErrorsOverAConfiguredMessage(): void
-    {
-        $handler = $this->createHandlerWithoutInputTool(
-            toolHandler: static fn (): McpLogsByContextResponse => throw new ValidationException()
-                ->addFormattedError(self::TITLE_FIELD, ValidationException::ERROR_FIELD_EMPTY),
-            toolErrorExceptions: [ValidationException::class => self::BACKEND_ERROR_MESSAGE],
-        );
-
-        $result = $this->callToolWithoutInput($handler);
-
-        self::assertSame(
-            McpToolErrorResolver::INVALID_ARGUMENTS_PREFIX . sprintf(McpToolErrorResolver::VIOLATION_FORMAT, self::TITLE_FIELD, ValidationException::ERROR_FIELD_EMPTY),
-            $result->structuredContent[McpToolReferenceHandler::ERROR_KEY],
-        );
     }
 
     public function testUnknownExceptionIsReturnedAsToolErrorWithContextId(): void

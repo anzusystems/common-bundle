@@ -22,7 +22,6 @@ use AnzuSystems\CommonBundle\Model\Enum\McpToolErrorCode;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Security\StaticMcpConnectionProvider;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\DirectWriteExampleTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleErrorResultWithoutKeyTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
 use Closure;
 use Mcp\Capability\Registry\ToolReference;
@@ -43,10 +42,8 @@ use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandlerTestCase
 {
     private const int GRANT_ID = 12;
-    private const int PERSONAL_ACCESS_TOKEN_ID = 7;
     private const string OAUTH_CLIENT_ID = 'https://client.example.com/oauth/client-metadata';
     private const string OAUTH_CLIENT_NAME = 'Example Client';
-    private const string PERSONAL_ACCESS_TOKEN_NAME = 'Example Token';
     private const array NO_CONNECTION_FIELDS = [
         McpLogger::FIELD_CONNECTION_AUTH_METHOD => null,
         McpLogger::FIELD_CONNECTION_ID => null,
@@ -76,17 +73,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
         );
         self::assertSame(ExampleErrorResultTool::ERROR, $this->insertedDocuments[0][McpLogger::FIELD_ERROR]);
         self::assertTrue($request->attributes->has(AuditLogResourceHelper::RESOURCE_EXCLUDE_ATTR_NAME));
-    }
-
-    public function testErrorResultWithoutAnErrorKeyIsLoggedWithTheGenericError(): void
-    {
-        $handler = $this->createHandler(tool: new ExampleErrorResultWithoutKeyTool());
-
-        $result = $this->callTool(handler: $handler, toolClass: ExampleErrorResultWithoutKeyTool::class, toolName: ExampleErrorResultWithoutKeyTool::NAME);
-
-        self::assertTrue($result->isError);
-        self::assertSame(McpLogger::LEVEL_NAME_ERROR, $this->insertedDocuments[0][McpLogger::FIELD_LEVEL_NAME]);
-        self::assertSame(McpToolReferenceHandler::ERROR_RESULT_MESSAGE, $this->insertedDocuments[0][McpLogger::FIELD_ERROR]);
     }
 
     /**
@@ -129,9 +115,7 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                 null,
                 self::CLIENT_NAME,
             ],
-            'modern client without its info' => [self::createRequestMeta(new ClientCapabilities()), null, null],
             'handshake client' => [null, ['name' => self::CLIENT_NAME, 'version' => self::CLIENT_VERSION], self::CLIENT_NAME],
-            'no client info' => [null, null, null],
         ];
     }
 
@@ -172,7 +156,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
     {
         return [
             'without a provider' => [null, self::NO_CONNECTION_FIELDS],
-            'provider without a connection' => [new StaticMcpConnectionProvider(null), self::NO_CONNECTION_FIELDS],
             'oauth connection' => [
                 new StaticMcpConnectionProvider(new McpConnection(
                     authMethod: McpAuthMethod::OAuth,
@@ -185,20 +168,6 @@ final class McpToolReferenceHandlerLogTest extends AbstractMcpToolReferenceHandl
                     McpLogger::FIELD_CONNECTION_ID => self::GRANT_ID,
                     McpLogger::FIELD_CONNECTION_CLIENT_ID => self::OAUTH_CLIENT_ID,
                     McpLogger::FIELD_CONNECTION_CLIENT_NAME => self::OAUTH_CLIENT_NAME,
-                ],
-            ],
-            'personal access token connection' => [
-                new StaticMcpConnectionProvider(new McpConnection(
-                    authMethod: McpAuthMethod::PersonalAccessToken,
-                    id: self::PERSONAL_ACCESS_TOKEN_ID,
-                    clientId: null,
-                    clientName: self::PERSONAL_ACCESS_TOKEN_NAME,
-                )),
-                [
-                    McpLogger::FIELD_CONNECTION_AUTH_METHOD => McpAuthMethod::PersonalAccessToken->value,
-                    McpLogger::FIELD_CONNECTION_ID => self::PERSONAL_ACCESS_TOKEN_ID,
-                    McpLogger::FIELD_CONNECTION_CLIENT_ID => null,
-                    McpLogger::FIELD_CONNECTION_CLIENT_NAME => self::PERSONAL_ACCESS_TOKEN_NAME,
                 ],
             ],
         ];

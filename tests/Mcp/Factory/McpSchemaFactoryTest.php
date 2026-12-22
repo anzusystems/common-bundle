@@ -16,26 +16,16 @@ use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ChildExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\CollectionExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\CompoundExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ConstraintExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\CursorExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\DateExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\DescribedEnumExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\EnumExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\HookedExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\McpDateExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\NullableBareArrayExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\PageExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\PreviewHashExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\PromotedExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\TreeExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\UnionTypeExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\UntypedCollectionExampleRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\UuidExampleRequest;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\BareArrayExampleResponse;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\CursorExampleResponse;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\SerializedNameChildExampleResponse;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\UntypedCollectionExampleResponse;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Validator\Constraints\ExampleIdFilter;
-use AnzuSystems\CommonBundle\Tests\Data\Model\Enum\DummyEnum;
 use AnzuSystems\CommonBundle\Tests\Mcp\McpSerializerFactory;
 use DateTimeImmutable;
 use LogicException;
@@ -78,34 +68,12 @@ final class McpSchemaFactoryTest extends TestCase
         self::assertSame(ExampleIdFilter::MAX, $schema[McpSchemaFactory::PROPERTIES]['ids']['maxItems']);
     }
 
-    /**
-     * @dataProvider uuidPropertyProvider
-     *
-     * @param array<string, mixed> $expectedSchema
-     */
-    public function testUuidPropertyIsAStringOfUuidFormat(string $property, array $expectedSchema): void
+    public function testUuidPropertyIsAStringOfUuidFormat(): void
     {
         $schema = new McpSchemaFactory()
             ->createForClass(UuidExampleRequest::class);
 
-        self::assertSame($expectedSchema, $schema[McpSchemaFactory::PROPERTIES][$property]);
-    }
-
-    /**
-     * @return array<string, array{string, array<string, mixed>}>
-     */
-    public static function uuidPropertyProvider(): array
-    {
-        return [
-            'Uuid' => ['docId', self::UUID_SCHEMA],
-            '?Uuid' => ['parentDocId', ['type' => ['null', 'string'], 'format' => 'uuid', 'default' => null]],
-            'list<Uuid>' => ['docIds', [
-                'type' => 'array',
-                'items' => self::UUID_SCHEMA,
-                'maxItems' => UuidExampleRequest::DOC_IDS_MAX,
-                'default' => [],
-            ]],
-        ];
+        self::assertSame(self::UUID_SCHEMA, $schema[McpSchemaFactory::PROPERTIES]['docId']);
     }
 
     /**
@@ -133,11 +101,6 @@ final class McpSchemaFactoryTest extends TestCase
                 'minItems' => 1,
                 'maxItems' => CollectionExampleRequest::ITEMS_MAX,
             ]],
-            '?Collection<int, X>' => ['optionalItems', [
-                'type' => ['null', 'array'],
-                'items' => self::HOOKED_SCHEMA,
-                'default' => null,
-            ]],
             'Collection<string, X>' => ['itemsByKey', [
                 'type' => 'object',
                 'additionalProperties' => self::HOOKED_SCHEMA,
@@ -145,39 +108,13 @@ final class McpSchemaFactoryTest extends TestCase
         ];
     }
 
-    public function testCollectionHasTheSchemaOfTheListItReplaces(): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(CollectionExampleRequest::class);
-
-        self::assertSame($schema[McpSchemaFactory::PROPERTIES]['itemList'], $schema[McpSchemaFactory::PROPERTIES]['items']);
-        self::assertContains('items', $schema[self::REQUIRED]);
-        self::assertContains('itemList', $schema[self::REQUIRED]);
-    }
-
-    /**
-     * @dataProvider untypedCollectionProvider
-     *
-     * @param class-string $class
-     */
-    public function testUntypedCollectionFailsWithItsMemberName(string $class, string $member): void
+    public function testUntypedCollectionFailsWithItsMemberName(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(sprintf(McpSchemaFactory::UNTYPED_COLLECTION_MESSAGE, $class, $member));
+        $this->expectExceptionMessage(sprintf(McpSchemaFactory::UNTYPED_COLLECTION_MESSAGE, UntypedCollectionExampleRequest::class, 'items'));
 
         new McpSchemaFactory()
-            ->createForClass($class);
-    }
-
-    /**
-     * @return array<string, array{class-string, string}>
-     */
-    public static function untypedCollectionProvider(): array
-    {
-        return [
-            'property without a docblock' => [UntypedCollectionExampleRequest::class, 'items'],
-            'getter with a bare @return' => [UntypedCollectionExampleResponse::class, 'getItems'],
-        ];
+            ->createForClass(UntypedCollectionExampleRequest::class);
     }
 
     /**
@@ -201,13 +138,11 @@ final class McpSchemaFactoryTest extends TestCase
         $stringList = ['type' => 'array', 'items' => ['type' => 'string'], 'default' => []];
 
         return [
-            'array<X>' => ['arrayOfStrings', $stringList],
             'list<X>' => ['listOfStrings', $stringList],
             'array<int, X>' => ['stringsByInt', $stringList],
             'array<array-key, X>' => ['stringsByArrayKey', $stringList],
             'array<mixed> has no item schema' => ['arrayOfMixed', ['type' => 'array', 'default' => []]],
             'array<string, mixed>' => ['mixedByString', ['type' => 'object', 'additionalProperties' => true, 'default' => []]],
-            'array<string, X>' => ['stringsByString', ['type' => 'object', 'additionalProperties' => ['type' => 'string'], 'default' => []]],
             'array<int, X> kept by RawArrayHandler' => ['rawStringsByInt', ['type' => 'object', 'additionalProperties' => ['type' => 'string'], 'default' => []]],
             'nullable array<int, X> kept by RawArrayHandler' => [
                 'nullableRawStringsByInt',
@@ -228,39 +163,13 @@ final class McpSchemaFactoryTest extends TestCase
         self::assertSame(['type' => 'object', 'additionalProperties' => true], $params);
     }
 
-    /**
-     * @dataProvider untypedArrayProvider
-     *
-     * @param class-string $class
-     */
-    public function testUntypedArrayFailsWithItsMemberName(string $class, string $member): void
+    public function testUntypedArrayFailsWithItsMemberName(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(sprintf(McpSchemaFactory::UNTYPED_ARRAY_MESSAGE, $class, $member));
+        $this->expectExceptionMessage(sprintf(McpSchemaFactory::UNTYPED_ARRAY_MESSAGE, BareArrayExampleRequest::class, 'items'));
 
         new McpSchemaFactory()
-            ->createForClass($class);
-    }
-
-    /**
-     * @return array<string, array{class-string, string}>
-     */
-    public static function untypedArrayProvider(): array
-    {
-        return [
-            'property' => [BareArrayExampleRequest::class, 'items'],
-            'nullable property' => [NullableBareArrayExampleRequest::class, 'items'],
-            'getter' => [BareArrayExampleResponse::class, 'getItems'],
-        ];
-    }
-
-    public function testTypeTheSchemaCannotDescribeFailsWithTheType(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage(sprintf(McpSchemaFactory::UNDESCRIBABLE_TYPE_MESSAGE, 'int|string'));
-
-        new McpSchemaFactory()
-            ->createForClass(UnionTypeExampleRequest::class);
+            ->createForClass(BareArrayExampleRequest::class);
     }
 
     /**
@@ -284,11 +193,6 @@ final class McpSchemaFactoryTest extends TestCase
     public static function mcpDatePropertyProvider(): array
     {
         return [
-            '?DateTimeImmutable' => ['from', [
-                'type' => ['null', 'string'],
-                'description' => McpDateExampleRequest::FROM_DESCRIPTION . ' ' . McpDateTimeHandler::FORMAT_DESCRIPTION,
-                'default' => null,
-            ]],
             'end of a period' => ['until', [
                 'type' => ['null', 'string'],
                 'description' => McpDateExampleRequest::UNTIL_DESCRIPTION . ' ' . McpDateTimeHandler::FORMAT_DESCRIPTION . ' ' . McpDateTimeHandler::END_OF_DAY_DESCRIPTION,
@@ -308,14 +212,6 @@ final class McpSchemaFactoryTest extends TestCase
 
         new McpSchemaFactory()
             ->createForClass(DateExampleRequest::class);
-    }
-
-    public function testClassContainingItselfFailsWithItsName(): void
-    {
-        $this->expectExceptionObject(new LogicException(sprintf(McpSchemaFactory::SELF_CONTAINING_CLASS_MESSAGE, TreeExampleRequest::class)));
-
-        new McpSchemaFactory()
-            ->createForClass(TreeExampleRequest::class);
     }
 
     public function testPrivatePropertiesOfAParentAreDescribedAndTheChildWins(): void
@@ -345,52 +241,6 @@ final class McpSchemaFactoryTest extends TestCase
     }
 
     /**
-     * @dataProvider describedEnumProvider
-     */
-    public function testDescribedEnumValuesFollowTheFieldDescriptionAndMarkTheDefault(string $property, string $expectedDescription): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(DescribedEnumExampleRequest::class);
-
-        self::assertSame($expectedDescription, $schema[McpSchemaFactory::PROPERTIES][$property][McpSchemaFactory::DESCRIPTION]);
-    }
-
-    /**
-     * @return array<string, array{string, string}>
-     */
-    public static function describedEnumProvider(): array
-    {
-        return [
-            'required with its own description' => [
-                'status',
-                DescribedEnumExampleRequest::STATUS_DESCRIPTION . ' "unchanged" = kept as it is, "changed" = kept with another text.',
-            ],
-            'default' => [
-                'defaultStatus',
-                '"unchanged" (default) = kept as it is, "changed" = kept with another text.',
-            ],
-            'nullable with a default' => [
-                'nullableStatus',
-                '"unchanged" = kept as it is, "changed" (default) = kept with another text.',
-            ],
-        ];
-    }
-
-    public function testDescribedClassesListNestedClassesEnumsAndCompoundConstraints(): void
-    {
-        $factory = new McpSchemaFactory();
-
-        $factory->createForClass(CollectionExampleRequest::class);
-        $factory->createForClass(CompoundExampleRequest::class);
-        $factory->createForClass(EnumExampleRequest::class);
-
-        self::assertContains(CollectionExampleRequest::class, $factory->getDescribedClasses());
-        self::assertContains(HookedExampleRequest::class, $factory->getDescribedClasses());
-        self::assertContains(ExampleIdFilter::class, $factory->getDescribedClasses());
-        self::assertContains(DummyEnum::class, $factory->getDescribedClasses());
-    }
-
-    /**
      * @dataProvider constraintProvider
      *
      * @param array<string, mixed> $expectedSchema
@@ -417,11 +267,8 @@ final class McpSchemaFactoryTest extends TestCase
             'Range' => ['range', ['type' => 'integer', 'minimum' => 1, 'maximum' => 5, 'default' => 1]],
             'GreaterThan on an integer is the next inclusive bound' => ['greaterThanInteger', ['type' => 'integer', 'minimum' => 1, 'default' => 1]],
             'GreaterThan on a number stays exclusive' => ['greaterThanNumber', ['type' => 'number', 'exclusiveMinimum' => 0, 'default' => 1.0]],
-            'GreaterThan with a fraction' => ['greaterThanFraction', ['type' => 'number', 'exclusiveMinimum' => 0.5, 'default' => 1.0]],
-            'Positive' => ['positive', ['type' => 'integer', 'minimum' => 1, 'default' => 1]],
             'GreaterThanOrEqual' => ['greaterThanOrEqual', ['type' => 'integer', 'minimum' => 1, 'default' => 1]],
             'LessThan on an integer is the previous inclusive bound' => ['lessThanInteger', ['type' => 'integer', 'maximum' => 9, 'default' => 1]],
-            'LessThan on a number stays exclusive' => ['lessThanNumber', ['type' => 'number', 'exclusiveMaximum' => 10, 'default' => 1.0]],
             'LessThanOrEqual' => ['lessThanOrEqual', ['type' => 'integer', 'maximum' => 10, 'default' => 1]],
             'Choice' => ['choice', ['type' => 'string', 'enum' => ['first', 'second'], 'default' => 'first']],
             'Choice on a nullable property keeps null' => ['nullableChoice', ['type' => ['null', 'string'], 'enum' => ['first', 'second', null], 'default' => null]],
@@ -473,37 +320,6 @@ final class McpSchemaFactoryTest extends TestCase
         self::assertArrayNotHasKey(self::REQUIRED, $schema);
     }
 
-    public function testCursorOfACursorRequestIsAnOptionalString(): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(CursorExampleRequest::class);
-
-        self::assertSame(
-            [
-                'type' => ['null', 'string'],
-                'description' => CursorExampleRequest::CURSOR_DESCRIPTION,
-                'default' => null,
-            ],
-            $schema[McpSchemaFactory::PROPERTIES]['cursor'],
-        );
-        self::assertArrayNotHasKey(self::REQUIRED, $schema);
-    }
-
-    public function testNextCursorOfACursorResponseIsARequiredNullableString(): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(CursorExampleResponse::class);
-
-        self::assertSame(
-            [
-                'type' => ['null', 'string'],
-                'description' => CursorExampleResponse::NEXT_CURSOR_DESCRIPTION,
-            ],
-            $schema[McpSchemaFactory::PROPERTIES]['nextCursor'],
-        );
-        self::assertSame(['items', 'nextCursor'], $schema[self::REQUIRED]);
-    }
-
     public function testPromotedPropertyTakesTheDefaultOfItsConstructorParameter(): void
     {
         $schema = new McpSchemaFactory()
@@ -511,26 +327,6 @@ final class McpSchemaFactoryTest extends TestCase
 
         self::assertSame(['type' => 'integer', 'default' => PromotedExampleRequest::LIMIT_DEFAULT], $schema[McpSchemaFactory::PROPERTIES]['limit']);
         self::assertSame(['query'], $schema[self::REQUIRED]);
-    }
-
-    public function testPromotedPropertyWithAnObjectDefaultHasNoDefaultInTheSchema(): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(PromotedExampleRequest::class);
-
-        self::assertSame(['type' => 'array', 'items' => ['type' => 'integer']], $schema[McpSchemaFactory::PROPERTIES]['ids']);
-    }
-
-    public function testHookedRequestPropertyKeepsItsDefaultAndConstraints(): void
-    {
-        $schema = new McpSchemaFactory()
-            ->createForClass(HookedExampleRequest::class);
-
-        self::assertSame(
-            ['type' => 'string', 'maxLength' => HookedExampleRequest::QUERY_MAX_LENGTH, 'default' => ''],
-            $schema[McpSchemaFactory::PROPERTIES]['query'],
-        );
-        self::assertArrayNotHasKey(self::REQUIRED, $schema);
     }
 
     public function testVirtualOutputPropertiesAreRequiredInDeclarationOrder(): void

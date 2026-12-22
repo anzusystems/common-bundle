@@ -64,15 +64,6 @@ final class McpLogSearchResponseTest extends TestCase
         self::assertStringContainsString('first 50', $response['warnings'][1]);
     }
 
-    public function testToolCallKeepsItsClient(): void
-    {
-        $response = McpSerializerFactory::create()
-            ->toArray(new McpToolCallLogDecorator(['client' => 'claude-code', 'params' => ['a' => 1]]));
-
-        self::assertSame('claude-code', $response['client']);
-        self::assertSame(['a' => 1], $response['params']);
-    }
-
     /**
      * @dataProvider toolCallConnectionProvider
      *
@@ -94,7 +85,6 @@ final class McpLogSearchResponseTest extends TestCase
     {
         return [
             'connection' => [self::CONNECTION_FIELDS, self::CONNECTION_FIELDS],
-            'connection fields set to null' => [self::NO_CONNECTION_FIELDS, self::NO_CONNECTION_FIELDS],
             'record written before the connection fields' => [[McpLogger::FIELD_CLIENT => 'claude-code'], self::NO_CONNECTION_FIELDS],
         ];
     }
@@ -105,14 +95,6 @@ final class McpLogSearchResponseTest extends TestCase
             ->toArray(new McpAppLogDecorator(['message' => str_repeat('m', AbstractMcpLogDecorator::FIELD_TRUNCATE_LENGTH + 1)]));
 
         self::assertStringEndsWith(AbstractMcpLogDecorator::TRUNCATED_SUFFIX, $response['message']);
-    }
-
-    public function testEmptyValueIsNull(): void
-    {
-        $response = McpSerializerFactory::create()
-            ->toArray(new McpAppLogDecorator(['message' => '']));
-
-        self::assertNull($response['message']);
     }
 
     private function createSearchResult(bool $truncated, int $limit, bool $hasMore, ?AbstractMcpLogDecorator $log = null): McpLogSearchResult

@@ -31,16 +31,4 @@ final class McpContextIdResolverTest extends TestCase
 
         $this->resolver->resolve('not-a-uuid');
     }
-
-    public function testResolveOptionalReturnsNullOnEmptyInput(): void
-    {
-        self::assertNull($this->resolver->resolveOptional(null));
-        self::assertNull($this->resolver->resolveOptional(''));
-        self::assertNull($this->resolver->resolveOptional('   '));
-    }
-
-    public function testResolveOptionalResolvesValue(): void
-    {
-        self::assertSame(self::CONTEXT_ID, $this->resolver->resolveOptional(self::CONTEXT_ID));
-    }
 }

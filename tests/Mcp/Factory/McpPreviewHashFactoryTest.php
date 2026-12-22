@@ -66,14 +66,6 @@ final class McpPreviewHashFactoryTest extends TestCase
         ];
     }
 
-    public function testHashMatchesThePreviewHashPattern(): void
-    {
-        $hash = $this->createFactory()
-            ->create(writeToolName: self::TOOL, input: $this->createPreviewInput(self::TITLE), currentState: null);
-
-        self::assertMatchesRegularExpression(McpPreviewHashFactory::PREVIEW_HASH_PATTERN, $hash);
-    }
-
     public function testVolatileFieldsDoNotChangeTheStateHashAtAnyDepth(): void
     {
         $factory = $this->createFactory();

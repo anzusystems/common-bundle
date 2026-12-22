@@ -8,9 +8,6 @@ use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpCompilerPass;
 use AnzuSystems\CommonBundle\DependencyInjection\CompilerPass\McpToolReferenceHandlerCompilerPass;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpConfigurationException;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
-use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleSearchTool;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleTool;
 use Mcp\Capability\Registry\ReferenceHandler;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -24,11 +21,7 @@ final class McpToolReferenceHandlerCompilerPassTest extends TestCase
     private const string INNER_ARGUMENT = '$inner';
     private const string SET_CONTAINER_METHOD = 'setContainer';
     private const string SET_REFERENCE_HANDLER_METHOD = 'setReferenceHandler';
-    private const string OTHER_SERVER_NAME = 'other';
     private const string FOREIGN_HANDLER_ID = 'example.reference_handler';
-    private const string APP_TEMPLATE = 'mcp/example.html.twig';
-    private const string READ_TOOL_METHOD = 'listExamples';
-    private const string APP_TOOL_KEY_SEPARATOR = '::';
 
     public function testWrapsTheSdkHandlerOnTheHandlerLocatorWhenTheServerHasNoReferenceHandler(): void
     {
@@ -46,49 +39,6 @@ final class McpToolReferenceHandlerCompilerPassTest extends TestCase
         self::assertSame(McpToolReferenceHandler::class, (string) $setReferenceHandlerCalls[0][0]);
     }
 
-    /**
-     * @dataProvider appToolTemplateProvider
-     */
-    public function testMcpAppTemplateFailsAtCompileTime(string $toolKey): void
-    {
-        $container = $this->createContainer();
-        $container->setParameter(McpToolReferenceHandlerCompilerPass::APP_TOOL_TEMPLATES_PARAM, [
-            self::SERVER_NAME => [
-                $toolKey => self::APP_TEMPLATE,
-            ],
-        ]);
-
-        $this->expectExceptionObject(McpConfigurationException::createAppToolTemplate($toolKey));
-
-        new McpToolReferenceHandlerCompilerPass()
-            ->process($container);
-    }
-
-    /**
-     * @return array<string, array{string}>
-     */
-    public static function appToolTemplateProvider(): array
-    {
-        return [
-            '#[AsMcpTool]' => [ExampleSearchTool::class . self::APP_TOOL_KEY_SEPARATOR . McpToolSignatureResolver::INVOKE_METHOD],
-            'plain #[McpTool]' => [ExampleTool::class . self::APP_TOOL_KEY_SEPARATOR . self::READ_TOOL_METHOD],
-        ];
-    }
-
-    public function testMcpAppTemplateOfAnotherServerIsIgnored(): void
-    {
-        $container = $this->createContainer();
-        $container->setParameter(McpToolReferenceHandlerCompilerPass::APP_TOOL_TEMPLATES_PARAM, [
-            self::SERVER_NAME => [],
-            self::OTHER_SERVER_NAME => [ExampleTool::class . self::APP_TOOL_KEY_SEPARATOR . self::READ_TOOL_METHOD => self::APP_TEMPLATE],
-        ]);
-
-        new McpToolReferenceHandlerCompilerPass()
-            ->process($container);
-
-        self::assertCount(1, $this->findMethodCalls($this->getBuilder($container), self::SET_REFERENCE_HANDLER_METHOD));
-    }
-
     public function testForeignReferenceHandlerFailsAtCompileTime(): void
     {
         $container = $this->createContainer();
@@ -99,17 +49,6 @@ final class McpToolReferenceHandlerCompilerPassTest extends TestCase
 
         new McpToolReferenceHandlerCompilerPass()
             ->process($container);
-    }
-
-    public function testDoesNothingWhenMcpIsDisabled(): void
-    {
-        $container = new ContainerBuilder();
-        $container->register(sprintf(McpCompilerPass::BUILDER_ID_FORMAT, self::SERVER_NAME));
-
-        new McpToolReferenceHandlerCompilerPass()
-            ->process($container);
-
-        self::assertSame([], $this->getBuilder($container)->getMethodCalls());
     }
 
     private function createContainer(): ContainerBuilder

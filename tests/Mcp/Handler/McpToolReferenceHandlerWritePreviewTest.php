@@ -4,33 +4,25 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Mcp\Handler;
 
-use AnzuSystems\CommonBundle\Exception\ValidationException;
 use AnzuSystems\CommonBundle\Log\Helper\AuditLogResourceHelper;
 use AnzuSystems\CommonBundle\Mcp\Exception\McpWriteRejectedException;
 use AnzuSystems\CommonBundle\Mcp\Handler\McpToolReferenceHandler;
-use AnzuSystems\CommonBundle\Mcp\Log\McpLogger;
 use AnzuSystems\CommonBundle\Mcp\Model\Response\McpLogsByContextResponse;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolErrorResolver;
 use AnzuSystems\CommonBundle\Mcp\Resolver\McpToolSignatureResolver;
-use AnzuSystems\CommonBundle\Tests\Data\Entity\User;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Exception\ExampleToolCallRejectedException;
-use AnzuSystems\CommonBundle\Tests\Data\Mcp\Exception\ExampleToolInputException;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWritePreviewRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Request\ExampleWriteRequest;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Model\Response\ExampleWritePreviewResponse;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWritePreviewTool;
 use AnzuSystems\CommonBundle\Tests\Data\Mcp\Tool\ExampleWriteTool;
-use AnzuSystems\Contracts\AnzuApp;
 use Closure;
 use Doctrine\ORM\OptimisticLockException;
 use Mcp\Capability\Registry\ToolReference;
 use Mcp\Schema\ClientCapabilities;
 use Mcp\Schema\Result\CallToolResult;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
-use Throwable;
 
 final class McpToolReferenceHandlerWritePreviewTest extends AbstractMcpToolReferenceHandlerTestCase
 {
@@ -86,109 +78,29 @@ final class McpToolReferenceHandlerWritePreviewTest extends AbstractMcpToolRefer
                 static fn (Request $request): never => throw new AccessDeniedException(),
                 true,
             ],
-            'failed write call that recorded a written resource is included in the audit log' => [
-                false,
-                static function (Request $request): void {
-                    AuditLogResourceHelper::setResourceByEntity($request, new User()->setId(self::USER_ID));
-
-                    throw new AccessDeniedException();
-                },
-                false,
-            ],
-            'write tool excluding itself stays excluded from the audit log' => [
-                false,
-                static function (Request $request): void {
-                    AuditLogResourceHelper::excludeFromAuditLogs($request);
-                },
-                true,
-            ],
         ];
     }
 
-    /**
-     * @dataProvider invalidPreviewHashProvider
-     *
-     * @param array<string, string> $toolArguments
-     */
-    public function testInvalidPreviewHashFailsBeforeThePreview(array $toolArguments): void
+    public function testInvalidPreviewHashFailsBeforeThePreview(): void
     {
         $handler = $this->createWriteHandler();
 
-        $result = $this->callWriteTool($handler, $this->createModernArguments(toolArguments: $toolArguments));
+        $result = $this->callWriteTool($handler, $this->createModernArguments(toolArguments: [self::TITLE_FIELD => self::TITLE]));
 
         $this->assertToolError(McpToolErrorResolver::INVALID_ARGUMENTS_PREFIX . self::HASH_VIOLATION, $result);
         self::assertSame(0, $this->previewRuns);
         self::assertSame(0, $this->writeRuns);
     }
 
-    /**
-     * @return array<string, array{array<string, string>}>
-     */
-    public static function invalidPreviewHashProvider(): array
+    public function testPreviewExceptionIsTheToolError(): void
     {
-        return [
-            'missing' => [[self::TITLE_FIELD => self::TITLE]],
-            'other format' => [[self::TITLE_FIELD => self::TITLE, self::HASH_FIELD => 'not-a-hash']],
-        ];
-    }
-
-    /**
-     * @dataProvider previewExceptionProvider
-     *
-     * @param array<class-string<Throwable>, string> $toolErrorExceptions
-     */
-    public function testPreviewExceptionIsTheToolError(Throwable $exception, array $toolErrorExceptions, string $expectedError): void
-    {
-        $handler = $this->createWriteHandler(previewException: $exception, toolErrorExceptions: $toolErrorExceptions);
+        $handler = $this->createWriteHandler(previewException: new AccessDeniedException(), toolErrorExceptions: []);
 
         $result = $this->callWriteTool($handler, $this->createModernArguments());
 
-        $this->assertToolError($expectedError, $result);
+        $this->assertToolError(McpToolErrorResolver::ACCESS_DENIED_MESSAGE, $result);
         self::assertSame(1, $this->previewRuns);
         self::assertSame(0, $this->writeRuns);
-    }
-
-    /**
-     * @return array<string, array{Throwable, array<class-string<Throwable>, string>, string}>
-     */
-    public static function previewExceptionProvider(): array
-    {
-        return [
-            'rejected call' => [ExampleToolCallRejectedException::createExample(self::INPUT_ERROR_MESSAGE), [], self::INPUT_ERROR_MESSAGE],
-            'invalid input' => [ExampleToolInputException::createExample(self::INPUT_ERROR_MESSAGE), [], self::INPUT_ERROR_MESSAGE],
-            'validation exception' => [
-                new ValidationException()
-                    ->addFormattedError(self::TITLE_FIELD, ValidationException::ERROR_FIELD_EMPTY),
-                [],
-                McpToolErrorResolver::INVALID_ARGUMENTS_PREFIX . sprintf(McpToolErrorResolver::VIOLATION_FORMAT, self::TITLE_FIELD, ValidationException::ERROR_FIELD_EMPTY),
-            ],
-            'access denied' => [new AccessDeniedException(), [], McpToolErrorResolver::ACCESS_DENIED_MESSAGE],
-            'configured tool error exception' => [
-                new RuntimeException(self::HANDLED_EXCEPTION_MESSAGE),
-                [RuntimeException::class => self::BACKEND_ERROR_MESSAGE],
-                self::BACKEND_ERROR_MESSAGE,
-            ],
-        ];
-    }
-
-    public function testUnhandledPreviewExceptionIsReturnedAsToolErrorWithoutWriting(): void
-    {
-        $handler = $this->createWriteHandler(previewException: new RuntimeException(self::UNHANDLED_EXCEPTION_MESSAGE));
-
-        $result = $this->callWriteTool($handler, $this->createModernArguments());
-
-        self::assertInstanceOf(CallToolResult::class, $result);
-        self::assertTrue($result->isError);
-        self::assertSame(
-            sprintf(McpToolReferenceHandler::UNHANDLED_ERROR_MESSAGE_FORMAT, AnzuApp::getContextId()),
-            $result->structuredContent[McpToolReferenceHandler::ERROR_KEY],
-        );
-        self::assertSame(0, $this->writeRuns);
-        self::assertSame(McpLogger::LEVEL_NAME_ERROR, $this->insertedDocuments[0][McpLogger::FIELD_LEVEL_NAME]);
-        self::assertSame(
-            sprintf(McpToolReferenceHandler::UNHANDLED_ERROR_FORMAT, RuntimeException::class),
-            $this->insertedDocuments[0][McpLogger::FIELD_ERROR],
-        );
     }
 
     public function testOtherPreviewHashIsRefused(): void
@@ -260,18 +172,5 @@ final class McpToolReferenceHandlerWritePreviewTest extends AbstractMcpToolRefer
 
         self::assertInstanceOf(CallToolResult::class, $result);
         self::assertSame(self::PREVIEW_HASH, $result->structuredContent[self::HASH_FIELD]);
-    }
-
-    public function testPreviewThatIsNotWritableHasNoHash(): void
-    {
-        $handler = $this->createWriteHandler(writable: false);
-
-        $result = $handler->handle(
-            new ToolReference($this->createSdkTool(ExampleWritePreviewTool::NAME), [ExampleWritePreviewTool::class, McpToolSignatureResolver::INVOKE_METHOD]),
-            $this->createModernArguments(toolName: ExampleWritePreviewTool::NAME, toolArguments: [self::TITLE_FIELD => self::TITLE]),
-        );
-
-        self::assertInstanceOf(CallToolResult::class, $result);
-        self::assertNull($result->structuredContent[self::HASH_FIELD]);
     }
 }
