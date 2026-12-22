@@ -11,6 +11,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class LogContextFactoryTest extends AnzuKernelTestCase
 {
+    private const string PATH = '/token';
     private const string BODY = '{"token":"secret"}';
 
     /**
@@ -18,7 +19,7 @@ final class LogContextFactoryTest extends AnzuKernelTestCase
      */
     public function testContentOfTheRequest(bool $excludeContent, string $expectedContent): void
     {
-        $request = Request::create(uri: '/token', method: Request::METHOD_POST, content: self::BODY);
+        $request = Request::create(uri: self::PATH, method: Request::METHOD_POST, content: self::BODY);
         if ($excludeContent) {
             AuditLogResourceHelper::excludeContentFromLogs($request);
         }
@@ -26,7 +27,7 @@ final class LogContextFactoryTest extends AnzuKernelTestCase
         $context = self::getContainer()->get(LogContextFactory::class)->buildFromRequest($request);
 
         self::assertSame($expectedContent, $context->getContent());
-        self::assertSame('/token', $context->getPath());
+        self::assertSame(self::PATH, $context->getPath());
     }
 
     /**

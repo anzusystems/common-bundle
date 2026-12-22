@@ -46,6 +46,7 @@ use AnzuSystems\Contracts\Entity\AnzuUser;
 use AnzuSystems\Contracts\Security\Grant;
 use Symfony\Bundle\FrameworkBundle\Command\AssetsInstallCommand;
 use Symfony\Bundle\FrameworkBundle\Command\CacheWarmupCommand;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -394,18 +395,12 @@ final class Configuration implements ConfigurationInterface
                 ->arrayNode('logs')
                     ->addDefaultsIfNotSet()
                     ->children()
-                        ->arrayNode('mongo')
-                            ->addDefaultsIfNotSet()
-                            ->children()
-                                ->scalarNode('uri')->defaultNull()->end()
-                                ->scalarNode('username')->defaultNull()->end()
-                                ->scalarNode('password')->defaultNull()->end()
-                                ->scalarNode('database')->defaultNull()->end()
-                                ->scalarNode('ssl')->defaultNull()->end()
-                                ->scalarNode('collection')->defaultValue(McpLogger::COLLECTION_NAME)->end()
-                                ->scalarNode('size_mb')->defaultValue(200)->end()
-                            ->end()
-                        ->end()
+                        ->append(
+                            $this->addJournalMongoSubSection(McpLogger::COLLECTION_NAME)
+                                ->children()
+                                    ->scalarNode('size_mb')->defaultValue(200)->end()
+                                ->end()
+                        )
                         ->booleanNode('add_to_health_check')->defaultFalse()->end()
                     ->end()
                 ->end()
@@ -420,17 +415,7 @@ final class Configuration implements ConfigurationInterface
             ->children()
                 // prepend() processes this config before env placeholders exist, so a booleanNode refuses %env(bool:…)%.
                 ->scalarNode('enabled')->defaultFalse()->end()
-                ->arrayNode('mongo')
-                    ->addDefaultsIfNotSet()
-                    ->children()
-                        ->scalarNode('uri')->defaultNull()->end()
-                        ->scalarNode('username')->defaultNull()->end()
-                        ->scalarNode('password')->defaultNull()->end()
-                        ->scalarNode('database')->defaultNull()->end()
-                        ->scalarNode('ssl')->defaultNull()->end()
-                        ->scalarNode('collection')->defaultValue(ApiLog::COLLECTION_NAME)->end()
-                    ->end()
-                ->end()
+                ->append($this->addJournalMongoSubSection(ApiLog::COLLECTION_NAME))
                 ->scalarNode('usage_hourly_entity_class')
                     ->defaultNull()
                     ->validate()
@@ -455,6 +440,21 @@ final class Configuration implements ConfigurationInterface
                 ->scalarNode('password')->isRequired()->end()
                 ->scalarNode('database')->isRequired()->end()
                 ->scalarNode('ssl')->defaultFalse()->end()
+                ->scalarNode('collection')->defaultValue($collection)->end()
+            ->end()
+        ;
+    }
+
+    private function addJournalMongoSubSection(string $collection): ArrayNodeDefinition
+    {
+        return new TreeBuilder('mongo')->getRootNode()
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->scalarNode('uri')->defaultNull()->end()
+                ->scalarNode('username')->defaultNull()->end()
+                ->scalarNode('password')->defaultNull()->end()
+                ->scalarNode('database')->defaultNull()->end()
+                ->scalarNode('ssl')->defaultNull()->end()
                 ->scalarNode('collection')->defaultValue($collection)->end()
             ->end()
         ;

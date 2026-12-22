@@ -74,7 +74,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
                 'credentialName' => 'Token A',
                 'operation' => 'tool_a',
                 'ip' => '10.0.0.1',
-                'outcomes' => 'ok,error',
+                'outcomes' => implode(',', [ApiLogOutcome::Ok->value, ApiLogOutcome::Error->value]),
                 'events' => ApiLogEvent::ToolCall->value,
                 'contextIds' => 'context-a,context-b',
                 'limit' => '5',
@@ -133,7 +133,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
     public static function invalidQueryValueProvider(): array
     {
         return [
-            'unknown outcome' => [ApiLogCallFilter::class, ['outcomes' => 'ok,nonsense']],
+            'unknown outcome' => [ApiLogCallFilter::class, ['outcomes' => ApiLogOutcome::Ok->value . ',nonsense']],
             'unknown event' => [ApiLogMyCallFilter::class, ['events' => 'nonsense']],
             'unknown channel' => [ApiLogAuthFailureFilter::class, ['channel' => 'nonsense']],
             'unknown credential type' => [ApiLogCallFilter::class, ['credentialType' => 'oauthGrant']],
@@ -168,8 +168,8 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
         return [
             'lowest limit' => [ApiLogCallFilter::class, ['limit' => (string) ApiLogFinder::LIMIT_MIN], []],
             'highest limit' => [ApiLogMyCallFilter::class, ['limit' => (string) ApiLogFinder::LIMIT_MAX], []],
-            'limit 0' => [ApiLogCallFilter::class, ['limit' => '0'], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
-            'limit 101' => [ApiLogMyCallFilter::class, ['limit' => '101'], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
+            'limit below the lowest' => [ApiLogCallFilter::class, ['limit' => (string) (ApiLogFinder::LIMIT_MIN - 1)], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
+            'limit above the highest' => [ApiLogMyCallFilter::class, ['limit' => (string) (ApiLogFinder::LIMIT_MAX + 1)], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
             'offset 0' => [ApiLogCallFilter::class, ['offset' => '0'], []],
             'negative offset' => [ApiLogCallFilter::class, ['offset' => '-1'], ['offset' => ValidationException::ERROR_FIELD_RANGE_MIN]],
             'most context ids' => [ApiLogCallFilter::class, ['contextIds' => self::createContextIds(AbstractApiLogCallFilter::CONTEXT_IDS_MAX)], []],
@@ -179,7 +179,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
                 ['contextIds' => ValidationException::ERROR_FIELD_RANGE_MAX],
             ],
             'auth failures without parameters' => [ApiLogAuthFailureFilter::class, [], []],
-            'auth failures limit 101' => [ApiLogAuthFailureFilter::class, ['limit' => '101'], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
+            'auth failures limit above the highest' => [ApiLogAuthFailureFilter::class, ['limit' => (string) (ApiLogFinder::LIMIT_MAX + 1)], ['limit' => ValidationException::ERROR_FIELD_INVALID]],
             'auth failures negative offset' => [ApiLogAuthFailureFilter::class, ['offset' => '-1'], ['offset' => ValidationException::ERROR_FIELD_RANGE_MIN]],
         ];
     }

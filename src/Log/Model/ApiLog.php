@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Log\Model;
 
 use AnzuSystems\CommonBundle\Helper\MongoHelper;
+use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
@@ -355,9 +356,9 @@ final class ApiLog
     private function createStorableKey(int|string $key): int|string
     {
         return match (true) {
-            '' === $key => self::KEY_REPLACEMENT,
-            is_string($key) => str_replace(search: self::NULL_BYTE, replace: self::KEY_REPLACEMENT, subject: $key),
-            default => $key,
+            is_int($key) => $key,
+            StringHelper::isEmpty($key) => self::KEY_REPLACEMENT,
+            default => str_replace(search: self::NULL_BYTE, replace: self::KEY_REPLACEMENT, subject: $key),
         };
     }
 }

@@ -205,7 +205,7 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
             ->setParameter('userSubjectType', ApiLogSubjectType::User->value)
             ->setParameter('oauthCredentialType', McpAuthMethod::OAuth->value)
             ->setParameter('patCredentialType', McpAuthMethod::PersonalAccessToken->value);
-        foreach (AbstractApiUsageHourly::DIGEST_COUNTER_FIELDS as $field) {
+        foreach (AbstractApiUsageHourly::COUNTER_FIELDS as $field) {
             $queryBuilder->addSelect($this->createSumSelect($field, $field));
         }
         /** @var array<string, mixed> $totals */

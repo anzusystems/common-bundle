@@ -25,8 +25,7 @@ abstract class AbstractApiUsageHourly implements IdentifiableInterface
     public const int CREDENTIAL_NAME_MAX_LENGTH = 255;
     public const int CREDENTIAL_CLIENT_ID_MAX_LENGTH = 255;
     public const array DIGEST_COUNTER_FIELDS = [...self::COUNTER_FIELDS, 'distinctIps'];
-
-    private const array COUNTER_FIELDS = [
+    public const array COUNTER_FIELDS = [
         'calls',
         'writes',
         'confirmations',

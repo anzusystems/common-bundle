@@ -33,7 +33,7 @@ use MongoDB\Collection as MongoCollection;
 final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
 {
     // How many aggregations findAllHourlyGroupsByWindow() runs, each with its own time limit.
-    public const int HOURLY_GROUPS_AGGREGATIONS = 6;
+    public const int HOURLY_GROUPS_AGGREGATIONS = 7;
 
     private const string KEY_GROUP = 'group';
     private const string RESULT_VALUES = 'values';

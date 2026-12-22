@@ -20,13 +20,14 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
     use ApiLogTestTrait;
 
     private const string UNKNOWN_FIELD = 'fieldOfANewerRelease';
+    private const string DATETIME_FORMAT = 'Y-m-d\TH:i:s.v';
     private const string VALIDATED_COLLECTION = 'apiLogsMessageHandlerTest';
 
     private Database $database;
 
     protected function setUp(): void
     {
-        $this->database = self::getContainer()->get('anzu_mongo_api_log_database');
+        $this->database = $this->getApiLogDatabase();
         $this->database->dropCollection(self::VALIDATED_COLLECTION);
         $this->clearApiLogs();
     }
@@ -50,8 +51,8 @@ final class ApiLogMessageHandlerTest extends AnzuKernelTestCase
         self::assertSame($apiLog->id, (string) $documents[0][ApiLog::FIELD_ID]);
         self::assertInstanceOf(UTCDateTime::class, $documents[0][ApiLog::FIELD_DATETIME]);
         self::assertSame(
-            $apiLog->datetime->format('Y-m-d\TH:i:s.v'),
-            $documents[0][ApiLog::FIELD_DATETIME]->toDateTime()->format('Y-m-d\TH:i:s.v'),
+            $apiLog->datetime->format(self::DATETIME_FORMAT),
+            $documents[0][ApiLog::FIELD_DATETIME]->toDateTime()->format(self::DATETIME_FORMAT),
         );
     }
 

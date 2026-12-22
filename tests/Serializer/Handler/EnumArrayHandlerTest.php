@@ -36,7 +36,7 @@ final class EnumArrayHandlerTest extends AnzuKernelTestCase
     {
         return [
             'list' => [[DummyEnum::StateOne->value, DummyEnum::StateThree->value], [DummyEnum::StateOne, DummyEnum::StateThree]],
-            'query value with commas' => ['state_one,state_three', [DummyEnum::StateOne, DummyEnum::StateThree]],
+            'query value with commas' => [DummyEnum::StateOne->value . ',' . DummyEnum::StateThree->value, [DummyEnum::StateOne, DummyEnum::StateThree]],
             'query value with one value' => [DummyEnum::StateTwo->value, [DummyEnum::StateTwo]],
             'empty query value' => ['', []],
             'empty list' => [[], []],
@@ -69,8 +69,8 @@ final class EnumArrayHandlerTest extends AnzuKernelTestCase
     {
         return [
             'unknown value in a list' => [[DummyEnum::StateOne->value, 'nonsense']],
-            'unknown value in a query value' => ['state_one,nonsense'],
-            'trailing comma' => ['state_one,'],
+            'unknown value in a query value' => [DummyEnum::StateOne->value . ',nonsense'],
+            'trailing comma' => [DummyEnum::StateOne->value . ','],
             'number in a list' => [[5]],
             'null in a list' => [[null]],
             'number' => [5],

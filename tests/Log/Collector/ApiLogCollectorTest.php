@@ -89,7 +89,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         ?string $expectedCountry,
         ?int $expectedAsn,
     ): void {
-        $request = Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
+        $request = $this->createRequest();
         $request->headers->add($headers);
         $request->headers->set(self::HEADER_USER_AGENT, self::USER_AGENT);
         $this->requestStack->push($request);
@@ -125,7 +125,7 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
 
     public function testLongValuesAreTruncated(): void
     {
-        $request = Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
+        $request = $this->createRequest();
         $request->headers->set(self::HEADER_USER_AGENT, str_repeat('u', ApiLog::USER_AGENT_MAX_LENGTH + 1));
         $this->requestStack->push($request);
 
@@ -305,6 +305,11 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         $this->collector->sendRecorded($request, new Response());
 
         self::assertSame([], $this->findApiLogDocuments());
+    }
+
+    private function createRequest(): Request
+    {
+        return Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
     }
 
     private function createConnection(): McpConnection

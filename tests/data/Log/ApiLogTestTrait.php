@@ -17,9 +17,11 @@ use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogSubjectType;
 use DateTimeImmutable;
 use MongoDB\Collection;
+use MongoDB\Database;
 
 trait ApiLogTestTrait
 {
+    private const string API_LOG_DATABASE = 'anzu_mongo_api_log_database';
     private const string API_LOG_COLLECTION = 'anzu_mongo_api_log_collection';
     private const string OBJECT_ID_FORMAT = '%08x%s';
 
@@ -62,6 +64,14 @@ trait ApiLogTestTrait
     private function clearApiLogs(): void
     {
         $this->getApiLogCollection()->deleteMany([]);
+    }
+
+    private function getApiLogDatabase(): Database
+    {
+        $database = self::getContainer()->get(self::API_LOG_DATABASE);
+        self::assertInstanceOf(Database::class, $database);
+
+        return $database;
     }
 
     private function getApiLogCollection(): Collection

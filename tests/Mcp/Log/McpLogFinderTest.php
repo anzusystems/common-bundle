@@ -22,7 +22,6 @@ use AnzuSystems\CommonBundle\Tests\Mcp\McpSerializerFactory;
 use AnzuSystems\Contracts\AnzuApp;
 use DateTimeImmutable;
 use MongoDB\Collection;
-use MongoDB\Database;
 
 final class McpLogFinderTest extends AnzuKernelTestCase
 {
@@ -37,8 +36,7 @@ final class McpLogFinderTest extends AnzuKernelTestCase
 
     protected function setUp(): void
     {
-        $database = self::getContainer()->get('anzu_mongo_api_log_database');
-        self::assertInstanceOf(Database::class, $database);
+        $database = $this->getApiLogDatabase();
         $database->dropCollection(self::MCP_LOG_COLLECTION);
         $this->mcpLogCollection = $database->selectCollection(self::MCP_LOG_COLLECTION);
         $this->clearApiLogs();
