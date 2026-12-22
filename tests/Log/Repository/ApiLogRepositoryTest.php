@@ -42,6 +42,18 @@ final class ApiLogRepositoryTest extends AnzuKernelTestCase
         );
     }
 
+    public function testToolCallWithAnIdOlderThanTheStartOfThePeriodIsFound(): void
+    {
+        $from = new DateTimeImmutable('-1 minute');
+        $apiLog = $this->createApiLog(datetime: $from->modify('+1 millisecond'), contextId: self::CONTEXT_ID, idDatetime: $from->modify('-1 second'));
+        $this->insertApiLogs($apiLog);
+
+        $apiLogs = self::getContainer()->get(ApiLogRepository::class)
+            ->findAllToolCallsByContextId(contextId: self::CONTEXT_ID, from: $from, limit: 2);
+
+        self::assertSame([$apiLog->id], $apiLogs->map(static fn (ApiLog $apiLog): string => $apiLog->id)->getValues());
+    }
+
     private function createToolCall(DateTimeImmutable $datetime, int $idSuffix): ApiLog
     {
         return new ApiLog(

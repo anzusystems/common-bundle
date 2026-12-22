@@ -205,14 +205,21 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
             limit: 10,
             daySegments: [new ApiUsageDaySegment(from: $this->createHour(-1), until: $this->createHour(23), utcOffsetSeconds: 3_600)],
         );
+        $twoOffsetSegments = [
+            new ApiUsageDaySegment(from: $this->createHour(-2), until: $this->createHour(1), utcOffsetSeconds: 7_200),
+            new ApiUsageDaySegment(from: $this->createHour(1), until: $this->createHour(47), utcOffsetSeconds: 3_600),
+        ];
         $twoOffsets = $this->finder->findSeries(
             filter: $filter,
             seriesBy: ApiUsageSeriesBy::Connection,
             limit: 10,
-            daySegments: [
-                new ApiUsageDaySegment(from: $this->createHour(-2), until: $this->createHour(1), utcOffsetSeconds: 7_200),
-                new ApiUsageDaySegment(from: $this->createHour(1), until: $this->createHour(47), utcOffsetSeconds: 3_600),
-            ],
+            daySegments: $twoOffsetSegments,
+        );
+        $twoOffsetsOverTheLimit = $this->finder->findSeries(
+            filter: $filter,
+            seriesBy: ApiUsageSeriesBy::Connection,
+            limit: 1,
+            daySegments: $twoOffsetSegments,
         );
 
         self::assertSame([20, 21], $twoOffsets->keySeries->map(static fn (ApiUsageKeySeries $keySeries): ?int => $keySeries->credentialId)->getValues());
@@ -222,6 +229,10 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         self::assertSame(
             [['2026-11-09 22:00', 3], ['2026-11-10 23:00', 1]],
             $this->toPointPairs($twoOffsets->keySeries->last()->points->getValues()),
+        );
+        self::assertSame(
+            [['2026-11-09 22:00', 3], ['2026-11-10 23:00', 1]],
+            $this->toPointPairs($twoOffsetsOverTheLimit->otherPoints->getValues()),
         );
     }
 
@@ -249,6 +260,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
         $this->insertRow(hour: $this->createHour(7), userId: self::USER_THREE, credentialType: McpAuthMethod::OAuth, credentialId: 21, credentialName: self::CLIENT_B, operation: null, denied: 2);
         $this->insertRow(hour: $this->createHour(8), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: null, denied: 1);
         $this->insertRow(hour: $this->createHour(-20), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 7);
+        $this->insertRow(hour: $this->createHour(-25), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 9);
         $filter = $this->createFilter();
         $previousFilter = $filter->createPreviousPeriodFilter();
 

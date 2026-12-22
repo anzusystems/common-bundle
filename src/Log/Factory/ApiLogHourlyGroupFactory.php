@@ -124,7 +124,7 @@ final readonly class ApiLogHourlyGroupFactory
         return new ApiLogCredential(
             type: McpAuthMethod::from($credentialType),
             id: $credentialId,
-            name: (string) ApiLogResultHelper::readString($group, self::RESULT_CREDENTIAL_NAME),
+            name: trim((string) ApiLogResultHelper::readString($group, self::RESULT_CREDENTIAL_NAME)),
             clientId: ApiLogResultHelper::readString($group, self::RESULT_CREDENTIAL_CLIENT_ID),
         );
     }

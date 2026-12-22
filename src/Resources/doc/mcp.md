@@ -918,9 +918,10 @@ summary and its recompute built on this collection are described in [API usage s
 `ApiLogCollector` is the only place where a record is made. During a request it keeps the records and sends one
 `ApiLogMessage` per record after the response (`kernel.terminate`), with `httpStatus`, `ip`, `country`, `asn` and
 `userAgent` of the main request. Outside a request (a command, a worker) it sends at once. `_id` and `datetime` are made
-together when the event is recorded, so the `_id` range bounds a query exactly. The message goes to the
-`logs.messenger_transport` (the bundle adds the routing); `ApiLogMessageHandler` inserts the document with `_id` from the
-message and takes a duplicate key (11000) as a repeated delivery.
+together when the event is recorded, but the `_id` may be slightly older, so the `_id` range of a query starts
+`MongoHelper::ID_LOWER_BOUND_SLACK` before the window. The message goes to the `logs.messenger_transport` (the bundle
+adds the routing); `ApiLogMessageHandler` inserts the document with `_id` from the message and takes a duplicate key
+(11000) as a repeated delivery.
 
 Fields of a document: `_id`, `datetime`, `channel` (`ApiLogChannel`), `event` (`ApiLogEvent`), `contextId`, `subject`
 (`{type: "user", id}`), `userId`, `credential` (`{type: McpAuthMethod, id, name, clientId}`), `client` (`{name, version}`
@@ -1028,9 +1029,10 @@ narrows the scan. Assumptions behind the bounds:
 * For selective filters (`contextId`, `onlyErrors`) over large windows the scan still fetches every document in the `_id`
   range until `limit` is filled, guarded only by `mongo_query_max_time_ms`; a compound `{ 'context.contextId': 1, _id: -1 }`
   index on `appLogs` / `auditLogs` is the real fix for by-context lookups on busy collections.
-* `apiLogs` gets its `_id` at the same moment as `datetime`, so its `_id` range has no margin. With
-  `api_log.enabled: true`, `get_logs_by_context` reads the tool calls from `apiLogs` instead of `mcpLogs`, in the same
-  output shape. They are sorted by `datetime`, because an `_id` has no order within one second.
+* `apiLogs` gets its `_id` together with `datetime`, but the `_id` may be slightly older, so its `_id` range also starts
+  `MongoHelper::ID_LOWER_BOUND_SLACK` before the window. It has no margin above. With `api_log.enabled: true`,
+  `get_logs_by_context` reads the tool calls from `apiLogs` instead of `mcpLogs`, in the same output shape. They are
+  sorted by `datetime`, because an `_id` has no order within one second.
 
 ## Existing ids
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AnzuSystems\CommonBundle\Tests\Controller;
 
+use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Kernel\AnzuKernel;
 use AnzuSystems\Contracts\AnzuApp;
 use JsonException;
@@ -34,7 +35,7 @@ final class ContentIdOnResponseTest extends AbstractControllerTest
 
         $contextId = (string) self::$client->getResponse()->headers->get(AnzuKernel::CONTEXT_IDENTITY_HEADER);
         $this->assertTrue(uuid_is_valid($contextId));
-        $this->assertSame($expectedKept, $requestContextId === $contextId);
+        $this->assertSame($expectedKept, StringHelper::isSame($requestContextId, $contextId));
     }
 
     /**

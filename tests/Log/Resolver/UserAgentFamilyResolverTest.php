@@ -10,6 +10,11 @@ use PHPUnit\Framework\TestCase;
 
 final class UserAgentFamilyResolverTest extends TestCase
 {
+    private const string USER_AGENT_CLAUDE_CODE = 'claude-code/2.1';
+    private const string USER_AGENT_CURL = 'curl/8';
+    private const string FAMILY_CLAUDE_CODE = 'claude-code';
+    private const string FAMILY_CURL = 'curl';
+
     /**
      * @dataProvider userAgentProvider
      */
@@ -24,11 +29,11 @@ final class UserAgentFamilyResolverTest extends TestCase
     public static function userAgentProvider(): array
     {
         return [
-            'client with a version' => ['claude-code/2.1', 'claude-code'],
+            'client with a version' => [self::USER_AGENT_CLAUDE_CODE, self::FAMILY_CLAUDE_CODE],
             'compatible client' => ['Claude-User (compatible; Claude-User/1.0; +Claude-User@anthropic.com)', 'claude-user'],
             'compatible bot of a browser' => ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.0; +https://openai.com/gptbot)', 'gptbot'],
             'library' => ['python-requests/2.32', 'python-requests'],
-            'command line tool' => ['curl/8', 'curl'],
+            'command line tool' => [self::USER_AGENT_CURL, self::FAMILY_CURL],
             'browser' => ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', UserAgentFamilyResolver::FAMILY_BROWSER],
             'client without a slash' => ['Go-http-client 1.1', 'go-http-client'],
             'empty' => ['', UserAgentFamilyResolver::FAMILY_UNKNOWN],
@@ -41,8 +46,8 @@ final class UserAgentFamilyResolverTest extends TestCase
     public function testFamilyCountsSumTheUserAgentsOfOneFamily(): void
     {
         $familyCounts = new UserAgentFamilyResolver()->resolveFamilyCounts([
-            new ApiLogValueCount(value: 'curl/8', count: 2),
-            new ApiLogValueCount(value: 'claude-code/2.1', count: 1),
+            new ApiLogValueCount(value: self::USER_AGENT_CURL, count: 2),
+            new ApiLogValueCount(value: self::USER_AGENT_CLAUDE_CODE, count: 1),
             new ApiLogValueCount(value: null, count: 3),
             new ApiLogValueCount(value: 'claude-code/2.2', count: 2),
             new ApiLogValueCount(value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', count: 2),
@@ -52,9 +57,9 @@ final class UserAgentFamilyResolverTest extends TestCase
         self::assertSame(
             [
                 [UserAgentFamilyResolver::FAMILY_UNKNOWN, 4],
-                ['claude-code', 3],
+                [self::FAMILY_CLAUDE_CODE, 3],
                 [UserAgentFamilyResolver::FAMILY_BROWSER, 2],
-                ['curl', 2],
+                [self::FAMILY_CURL, 2],
             ],
             array_map(static fn (ApiLogValueCount $familyCount): array => [$familyCount->value, $familyCount->count], $familyCounts),
         );

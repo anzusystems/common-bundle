@@ -17,7 +17,7 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 | `subjectType`, `subjectId` | the owner (`user`); `null` for a rejected authentication without a known token and for a 403 or 429 without a user |
 | `credentialType`, `credentialId` | the connection (`McpAuthMethod` and its id) |
 | `operation` | the tool; `null` for rows without a tool |
-| `credentialName`, `credentialClientId`, `clientName` | from the newest record of the hour |
+| `credentialName`, `credentialClientId`, `clientName` | from the newest record of the hour, `credentialName` without the spaces around it |
 | `calls` | `toolCall` records |
 | `writes` | successful tool calls of write tools |
 | `confirmations` | `confirmation` records |
@@ -102,8 +102,8 @@ $ bin/console anzu:api-usage:process --from=2026-12-01 --to=2026-12-15
   would drop the hours without records from the summary. Use it to fill the summary after `api_log.enabled` was turned
   on. It does not delete and does not call the detector. `ApiUsageProcessFacade::processDays()` checks the range and
   throws `InvalidApiUsageRangeException` before it changes anything.
-* `--yesterday` together with `--from` or `--to`, `--to` before `--from` or after today, or `--from` older than 30 days
-  is `INVALID`.
+* `--yesterday` together with `--from` or `--to`, only one of `--from` and `--to`, a day that is not `YYYY-MM-DD`, `--to`
+  before `--from` or after today, or `--from` older than 30 days is `INVALID`.
 
 Every run takes the lock `api_usage_process` of `ApiUsageProcessLock` without waiting. A run without options reads its
 three hours at once and renews the lock before the detector; the other runs renew it before each hour and after each

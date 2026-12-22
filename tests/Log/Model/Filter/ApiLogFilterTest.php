@@ -31,6 +31,7 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
     private const string CONTEXT_B = 'context-b';
     private const string UNKNOWN_TOKEN = 'unknownToken';
     private const string REVOKED_TOKEN = 'revokedToken';
+    private const string UNKNOWN_VALUE = 'nonsense';
 
     /**
      * @dataProvider callFilterClassProvider
@@ -140,9 +141,9 @@ final class ApiLogFilterTest extends AnzuKernelTestCase
     public static function invalidQueryValueProvider(): array
     {
         return [
-            'unknown outcome' => [ApiLogCallFilter::class, ['outcomes' => ApiLogOutcome::Ok->value . ',nonsense']],
-            'unknown event' => [ApiLogMyCallFilter::class, ['events' => 'nonsense']],
-            'unknown channel' => [ApiLogAuthFailureFilter::class, ['channel' => 'nonsense']],
+            'unknown outcome' => [ApiLogCallFilter::class, ['outcomes' => ApiLogOutcome::Ok->value . ',' . self::UNKNOWN_VALUE]],
+            'unknown event' => [ApiLogMyCallFilter::class, ['events' => self::UNKNOWN_VALUE]],
+            'unknown channel' => [ApiLogAuthFailureFilter::class, ['channel' => self::UNKNOWN_VALUE]],
             'unknown credential type' => [ApiLogCallFilter::class, ['credentialType' => 'oauthGrant']],
             'invalid date' => [ApiLogCallFilter::class, ['from' => 'yesterday-ish']],
             'invalid limit' => [ApiLogAuthFailureFilter::class, ['limit' => 'many']],

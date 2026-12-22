@@ -166,7 +166,7 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             ApiLog::FIELD_EVENT => Query::eq(ApiLogEvent::ToolCall->value),
             ApiLog::FIELD_CHANNEL => Query::eq(ApiLogChannel::Mcp->value),
             ApiLog::FIELD_DATETIME => Query::gte($from),
-            MongoHelper::FIELD_ID => Query::gte(MongoHelper::minObjectIdFor($from)),
+            MongoHelper::FIELD_ID => Query::gte(MongoHelper::minObjectIdFor($from->modify(MongoHelper::ID_LOWER_BOUND_SLACK))),
         ]), [
             'sort' => [
                 ApiLog::FIELD_DATETIME => MongoHelper::SORT_DESC,

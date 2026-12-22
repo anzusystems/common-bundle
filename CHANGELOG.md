@@ -15,6 +15,7 @@
 * A tool call record has an `errorCode` from `McpToolErrorCode` and the outcome that follows from it: `denied` for a tool or permission the token lacks, `limited` for the write limit, `error` otherwise. A rejection gets its code in the constructor of `McpToolCallRejectedException` and carries it in the read-only `$errorCode`.
 * `AuditLogResourceHelper::excludeContentFromLogs()` keeps the request body out of the log context of a request, for a route with a secret in its body.
 * New hourly summary of the API log: the mapped superclass `AbstractApiUsageHourly` holds one row per hour, channel, subject, connection and tool, with its counters and a `breakdown` JSON of countries, networks and User-Agent families.
+* A new API log record and the summary keep the name of a connection without the spaces around it, so names that differ only in these spaces are one client of the statistics.
 * The summary and `ApiUsageTotals` count the rejected authentications with an expired token also in `expiredTokenFailures`, so a host can leave them out of an error count; `authFailures` includes them.
 * New command `anzu:api-usage:process` recomputes the summary of the last three hours and then passes the window to the anomaly detector. It rewrites only the hours whose summary changed, with multi-row inserts.
 * `anzu:api-usage:process --yesterday` recomputes the previous UTC day and deletes rows older than `api_log.usage_hourly_retention_days` in batches.

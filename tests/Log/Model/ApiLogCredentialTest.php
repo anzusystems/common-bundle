@@ -40,4 +40,11 @@ final class ApiLogCredentialTest extends TestCase
         self::assertSame('personalAccessToken:12', $connection->getKey());
         self::assertSame(ApiLogCredential::createFromConnection($connection)->getKey(), $connection->getKey());
     }
+
+    public function testNameOfTheConnectionIsTakenOverWithoutTheSpacesAroundIt(): void
+    {
+        $connection = new McpConnection(authMethod: McpAuthMethod::PersonalAccessToken, id: 12, clientId: null, clientName: ' ' . self::TOKEN_A . ' ');
+
+        self::assertSame(self::TOKEN_A, ApiLogCredential::createFromConnection($connection)->name);
+    }
 }

@@ -30,7 +30,7 @@ final readonly class ApiLogCredential
         return new self(
             type: $connection->authMethod,
             id: $connection->id,
-            name: $connection->clientName,
+            name: trim($connection->clientName),
             clientId: $connection->clientId,
         );
     }

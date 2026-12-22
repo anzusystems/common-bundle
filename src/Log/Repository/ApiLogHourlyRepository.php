@@ -10,6 +10,7 @@ use AnzuSystems\CommonBundle\Log\Factory\ApiLogHourlyGroupFactory;
 use AnzuSystems\CommonBundle\Log\Helper\ApiLogResultHelper;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
+use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogEvent;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogOutcome;
 use DateTimeImmutable;
@@ -67,13 +68,27 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
             maxTimeMs: $maxTimeMs,
         );
         // Anyone can send a rejected token, so it does not tell where the connection is used; only its IPs stay as evidence.
-        $originQueries = [
-            ...$windowQueries,
+        $originQuery = Query::query(...$windowQueries, ...[
             ApiLog::FIELD_EVENT => Query::in(array_column(ApiLogEvent::USER_EVENTS, 'value')),
-        ];
-        $countries = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_COUNTRY, limit: ApiLogHourlyGroup::COUNTRIES_MAX, maxTimeMs: $maxTimeMs);
-        $asns = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_ASN, limit: ApiLogHourlyGroup::ASNS_MAX, maxTimeMs: $maxTimeMs);
-        $userAgents = $this->findHourlyValueCounts(query: Query::query(...$originQueries), field: ApiLog::FIELD_USER_AGENT, limit: ApiLogHourlyGroup::USER_AGENTS_MAX, maxTimeMs: $maxTimeMs);
+        ]);
+        $countries = $this->findHourlyValueCounts(
+            query: $originQuery,
+            field: ApiLog::FIELD_COUNTRY,
+            limit: ApiLogHourlyGroup::COUNTRIES_MAX,
+            maxTimeMs: $maxTimeMs,
+        );
+        $asns = $this->findHourlyValueCounts(
+            query: $originQuery,
+            field: ApiLog::FIELD_ASN,
+            limit: ApiLogHourlyGroup::ASNS_MAX,
+            maxTimeMs: $maxTimeMs,
+        );
+        $userAgents = $this->findHourlyValueCounts(
+            query: $originQuery,
+            field: ApiLog::FIELD_USER_AGENT,
+            limit: ApiLogHourlyGroup::USER_AGENTS_MAX,
+            maxTimeMs: $maxTimeMs,
+        );
         $ips = $this->findHourlyValueCounts(
             query: Query::query(...$windowQueries, ...[
                 ApiLog::FIELD_EVENT => Query::ne(ApiLogEvent::Connection->value),
@@ -96,17 +111,16 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
         return new ArrayCollection(array_map(
             function (array $group) use ($failureReasons, $countries, $asns, $userAgents, $ips, $invalidSecretIps): ApiLogHourlyGroup {
                 $groupKey = $this->createGroupKey($group[MongoHelper::FIELD_ID]);
-                $ipCounts = $ips[$groupKey] ?? null;
 
                 return $this->apiLogHourlyGroupFactory->createHourlyGroup(
                     group: $group,
-                    failureReasons: $this->createValueCounts($failureReasons[$groupKey][self::RESULT_VALUES] ?? []),
-                    countries: $this->createValueCounts($countries[$groupKey][self::RESULT_VALUES] ?? []),
-                    asns: $this->createValueCounts($asns[$groupKey][self::RESULT_VALUES] ?? []),
-                    userAgents: $this->createValueCounts($userAgents[$groupKey][self::RESULT_VALUES] ?? []),
-                    ips: $this->createValueCounts($ipCounts[self::RESULT_VALUES] ?? []),
-                    distinctIps: (int) ($ipCounts[self::RESULT_DISTINCT] ?? 0),
-                    invalidSecretIps: $this->createValueCounts($invalidSecretIps[$groupKey][self::RESULT_VALUES] ?? []),
+                    failureReasons: $this->readValueCounts(results: $failureReasons, groupKey: $groupKey),
+                    countries: $this->readValueCounts(results: $countries, groupKey: $groupKey),
+                    asns: $this->readValueCounts(results: $asns, groupKey: $groupKey),
+                    userAgents: $this->readValueCounts(results: $userAgents, groupKey: $groupKey),
+                    ips: $this->readValueCounts(results: $ips, groupKey: $groupKey),
+                    distinctIps: (int) ($ips[$groupKey][self::RESULT_DISTINCT] ?? 0),
+                    invalidSecretIps: $this->readValueCounts(results: $invalidSecretIps, groupKey: $groupKey),
                 );
             },
             $groups,
@@ -196,6 +210,16 @@ final readonly class ApiLogHourlyRepository extends AbstractApiLogRepository
         }
 
         return $valueCounts;
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $results value counts by group key
+     *
+     * @return list<ApiLogValueCount>
+     */
+    private function readValueCounts(array $results, string $groupKey): array
+    {
+        return $this->createValueCounts($results[$groupKey][self::RESULT_VALUES] ?? []);
     }
 
     /**

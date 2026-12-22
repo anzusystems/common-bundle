@@ -46,48 +46,10 @@ final readonly class ApiUsageHourlyFinder
     {
         $keySeries = $this->apiUsageHourlyRepository->findAllSeriesKeysByFilter(filter: $filter, seriesBy: $seriesBy, limit: $limit);
         $segments = empty($daySegments) ? [null] : $daySegments;
-        $pointsByKey = [];
-        $otherPoints = [];
-        foreach ($segments as $segmentIndex => $daySegment) {
-            $previousSegment = $segments[$segmentIndex - 1] ?? null;
-            $segmentSeries = $this->apiUsageHourlyRepository->findAllSeriesPointsByFilter(
-                filter: $filter,
-                seriesBy: $seriesBy,
-                keySeries: $keySeries,
-                daySegment: $daySegment,
-            );
-            foreach ($segmentSeries as $index => $series) {
-                $pointsByKey[$index] = $this->addPoints(
-                    points: $pointsByKey[$index] ?? [],
-                    newPoints: $series->points,
-                    daySegment: $daySegment,
-                    previousSegment: $previousSegment,
-                );
-            }
-            if ($keySeries->count() < $limit) {
-                continue;
-            }
-            $otherPoints = $this->addPoints(
-                points: $otherPoints,
-                newPoints: $this->apiUsageHourlyRepository->findAllOtherPointsByFilter(
-                    filter: $filter,
-                    seriesBy: $seriesBy,
-                    keySeries: $keySeries,
-                    daySegment: $daySegment,
-                ),
-                daySegment: $daySegment,
-                previousSegment: $previousSegment,
-            );
-        }
-        /** @var Collection<int, ApiUsageKeySeries> $keySeriesWithPoints */
-        $keySeriesWithPoints = new ArrayCollection();
-        foreach ($keySeries as $index => $series) {
-            $keySeriesWithPoints->add($series->withPoints(new ArrayCollection(array_values($pointsByKey[$index] ?? []))));
-        }
 
         return new ApiUsageSeriesResult(
-            keySeries: $keySeriesWithPoints,
-            otherPoints: new ArrayCollection(array_values($otherPoints)),
+            keySeries: $this->findKeySeriesWithPoints(filter: $filter, seriesBy: $seriesBy, keySeries: $keySeries, segments: $segments),
+            otherPoints: $this->findOtherPoints(filter: $filter, seriesBy: $seriesBy, keySeries: $keySeries, limit: $limit, segments: $segments),
         );
     }
 
@@ -169,6 +131,74 @@ final readonly class ApiUsageHourlyFinder
         }
 
         return $histories;
+    }
+
+    /**
+     * @param Collection<int, ApiUsageKeySeries> $keySeries
+     * @param non-empty-list<ApiUsageDaySegment|null> $segments
+     *
+     * @return Collection<int, ApiUsageKeySeries>
+     */
+    private function findKeySeriesWithPoints(ApiUsageHourlyFilter $filter, ApiUsageSeriesBy $seriesBy, Collection $keySeries, array $segments): Collection
+    {
+        $pointsByKey = [];
+        foreach ($segments as $segmentIndex => $daySegment) {
+            $segmentSeries = $this->apiUsageHourlyRepository->findAllSeriesPointsByFilter(
+                filter: $filter,
+                seriesBy: $seriesBy,
+                keySeries: $keySeries,
+                daySegment: $daySegment,
+            );
+            foreach ($segmentSeries as $index => $series) {
+                $pointsByKey[$index] = $this->addPoints(
+                    points: $pointsByKey[$index] ?? [],
+                    newPoints: $series->points,
+                    daySegment: $daySegment,
+                    previousSegment: $segments[$segmentIndex - 1] ?? null,
+                );
+            }
+        }
+        /** @var Collection<int, ApiUsageKeySeries> $keySeriesWithPoints */
+        $keySeriesWithPoints = new ArrayCollection();
+        foreach ($keySeries as $index => $series) {
+            $keySeriesWithPoints->add($series->withPoints(new ArrayCollection(array_values($pointsByKey[$index] ?? []))));
+        }
+
+        return $keySeriesWithPoints;
+    }
+
+    /**
+     * @param Collection<int, ApiUsageKeySeries> $keySeries
+     * @param non-empty-list<ApiUsageDaySegment|null> $segments
+     *
+     * @return Collection<int, ApiUsagePoint>
+     */
+    private function findOtherPoints(
+        ApiUsageHourlyFilter $filter,
+        ApiUsageSeriesBy $seriesBy,
+        Collection $keySeries,
+        int $limit,
+        array $segments,
+    ): Collection {
+        if ($keySeries->count() < $limit) {
+            return new ArrayCollection();
+        }
+        $otherPoints = [];
+        foreach ($segments as $segmentIndex => $daySegment) {
+            $otherPoints = $this->addPoints(
+                points: $otherPoints,
+                newPoints: $this->apiUsageHourlyRepository->findAllOtherPointsByFilter(
+                    filter: $filter,
+                    seriesBy: $seriesBy,
+                    keySeries: $keySeries,
+                    daySegment: $daySegment,
+                ),
+                daySegment: $daySegment,
+                previousSegment: $segments[$segmentIndex - 1] ?? null,
+            );
+        }
+
+        return new ArrayCollection(array_values($otherPoints));
     }
 
     /**

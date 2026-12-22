@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Command;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Facade\ApiUsageProcessFacade;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageProcessResult;
 use AnzuSystems\CommonBundle\Exception\InvalidApiUsageRangeException;
+use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\Contracts\AnzuApp;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -111,7 +112,7 @@ final class ProcessApiUsageCommand extends Command
             return null;
         }
         $day = DateTimeImmutable::createFromFormat(format: '!' . self::DAY_FORMAT, datetime: $value, timezone: new DateTimeZone(self::TIMEZONE_UTC));
-        if (false === $day || $day->format(self::DAY_FORMAT) !== $value) {
+        if (false === $day || StringHelper::isNotSame($day->format(self::DAY_FORMAT), $value)) {
             return null;
         }
 

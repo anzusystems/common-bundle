@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Domain\ApiUsage\Factory;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageBreakdown;
 use AnzuSystems\CommonBundle\Domain\ApiUsage\Model\ApiUsageValueCount;
 use AnzuSystems\CommonBundle\Entity\AbstractApiUsageHourly;
+use AnzuSystems\CommonBundle\Helper\StringHelper;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogHourlyGroup;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogValueCount;
 use AnzuSystems\CommonBundle\Log\Resolver\UserAgentFamilyResolver;
@@ -70,7 +71,7 @@ final readonly class ApiUsageHourlyFactory
             ->setLimited($group->limited)
             ->setAuthFailures($this->sumFailureReasons(
                 group: $group,
-                isCounted: static fn (string $reason): bool => self::MISSING_TOKEN_FAILURE_REASON !== $reason,
+                isCounted: static fn (string $reason): bool => StringHelper::isNotSame(self::MISSING_TOKEN_FAILURE_REASON, $reason),
             ))
             ->setUnknownTokenFailures($this->sumFailureReasons(
                 group: $group,
@@ -78,7 +79,7 @@ final readonly class ApiUsageHourlyFactory
             ))
             ->setExpiredTokenFailures($this->sumFailureReasons(
                 group: $group,
-                isCounted: static fn (string $reason): bool => self::EXPIRED_TOKEN_FAILURE_REASON === $reason,
+                isCounted: static fn (string $reason): bool => StringHelper::isSame(self::EXPIRED_TOKEN_FAILURE_REASON, $reason),
             ))
             ->setDistinctIps($group->distinctIps)
             ->setDurationMsSum($group->durationMsSum)

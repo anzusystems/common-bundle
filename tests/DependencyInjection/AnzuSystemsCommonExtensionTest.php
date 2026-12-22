@@ -234,27 +234,36 @@ final class AnzuSystemsCommonExtensionTest extends TestCase
         $container = $this->buildContainer();
 
         self::assertSame(self::MONGO_URI, $container->getDefinition('anzu_mongo_api_log_client')->getArgument('$uri'));
-        $collection = $container->getDefinition('anzu_mongo_api_log_collection');
-        self::assertSame(self::MONGO_DATABASE, $collection->getArgument('$databaseName'));
-        self::assertSame(ApiLog::COLLECTION_NAME, $collection->getArgument('$collectionName'));
-        self::assertSame(
-            ApiLog::COLLECTION_NAME,
-            $container->getDefinition(CreateApiLogCollectionCommand::class)->getArgument('$apiLogCollectionName'),
-        );
         self::assertFalse($container->getParameter(ApiLogCollector::ENABLED_PARAM));
     }
 
-    public function testApiLogCollectionNameIsAnOptionOfTheMongoSection(): void
+    /**
+     * @dataProvider apiLogCollectionProvider
+     *
+     * @param array<string, array<string, string>> $apiLog
+     */
+    public function testApiLogCollectionIsInTheJournalDatabase(array $apiLog, string $expectedCollectionName): void
     {
-        $container = $this->buildContainer(apiLog: ['mongo' => ['collection' => self::API_LOG_COLLECTION_NAME]]);
+        $container = $this->buildContainer(apiLog: $apiLog);
 
         $collection = $container->getDefinition('anzu_mongo_api_log_collection');
         self::assertSame(self::MONGO_DATABASE, $collection->getArgument('$databaseName'));
-        self::assertSame(self::API_LOG_COLLECTION_NAME, $collection->getArgument('$collectionName'));
+        self::assertSame($expectedCollectionName, $collection->getArgument('$collectionName'));
         self::assertSame(
-            self::API_LOG_COLLECTION_NAME,
+            $expectedCollectionName,
             $container->getDefinition(CreateApiLogCollectionCommand::class)->getArgument('$apiLogCollectionName'),
         );
+    }
+
+    /**
+     * @return array<string, array{array<string, array<string, string>>, string}>
+     */
+    public static function apiLogCollectionProvider(): array
+    {
+        return [
+            'default name' => [[], ApiLog::COLLECTION_NAME],
+            'name from the mongo section' => [['mongo' => ['collection' => self::API_LOG_COLLECTION_NAME]], self::API_LOG_COLLECTION_NAME],
+        ];
     }
 
     public function testDisabledLogsDisableTheApiLog(): void

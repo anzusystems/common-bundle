@@ -15,6 +15,7 @@ use AnzuSystems\SerializerBundle\Serializer;
 final class EnumArrayHandlerTest extends AnzuKernelTestCase
 {
     private const string PROPERTY = 'states';
+    private const string UNKNOWN_VALUE = 'nonsense';
 
     /**
      * @dataProvider validValueProvider
@@ -68,8 +69,8 @@ final class EnumArrayHandlerTest extends AnzuKernelTestCase
     public static function invalidValueProvider(): array
     {
         return [
-            'unknown value in a list' => [[DummyEnum::StateOne->value, 'nonsense']],
-            'unknown value in a query value' => [DummyEnum::StateOne->value . ',nonsense'],
+            'unknown value in a list' => [[DummyEnum::StateOne->value, self::UNKNOWN_VALUE]],
+            'unknown value in a query value' => [DummyEnum::StateOne->value . ',' . self::UNKNOWN_VALUE],
             'trailing comma' => [DummyEnum::StateOne->value . ','],
             'number in a list' => [[5]],
             'null in a list' => [[null]],

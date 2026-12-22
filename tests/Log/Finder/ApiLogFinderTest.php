@@ -47,6 +47,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     private const string REVOKED_TOKEN = 'revokedToken';
     private const string USER_AGENT_CURL = 'curl/8';
     private const string USER_AGENT_PYTHON = 'python/3';
+    private const string USER_AGENT_REPEATED = 'agent-00';
     private const string COUNTRY_SK = 'SK';
     private const string COUNTRY_CZ = 'CZ';
     private const int ASN = 13_335;
@@ -265,7 +266,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     public function testAuthFailureUserAgentsOfAnIpAreCapped(): void
     {
         $now = new DateTimeImmutable();
-        $apiLogs = [$this->createAuthFailure(datetime: $now->modify('-30 minutes'), ip: self::IP_ONE, reason: self::UNKNOWN_TOKEN, userAgent: 'agent-00')];
+        $apiLogs = [$this->createAuthFailure(datetime: $now->modify('-30 minutes'), ip: self::IP_ONE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_REPEATED)];
         foreach (range(0, ApiLogAuthFailureIpGroup::USER_AGENTS_MAX) as $index) {
             $apiLogs[] = $this->createAuthFailure(
                 datetime: $now->modify(sprintf('-%d minutes', 29 - $index)),
@@ -281,7 +282,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         self::assertSame(ApiLogAuthFailureIpGroup::USER_AGENTS_MAX + 2, $group->count);
         self::assertSame([[self::UNKNOWN_TOKEN, ApiLogAuthFailureIpGroup::USER_AGENTS_MAX + 2]], $this->toPairs($group->reasons));
         self::assertCount(ApiLogAuthFailureIpGroup::USER_AGENTS_MAX, $group->userAgents);
-        self::assertSame(['agent-00', 2], $this->toPairs($group->userAgents)[0]);
+        self::assertSame([self::USER_AGENT_REPEATED, 2], $this->toPairs($group->userAgents)[0]);
     }
 
     public function testHourlyGroupsCountTheRecordsOfEachKeyAndHour(): void
