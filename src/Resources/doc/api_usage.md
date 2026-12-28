@@ -84,8 +84,8 @@ filter asks for it.
    Doctrine reads the `hour` column in the time zone of PHP: another zone shifts the hours of the statistics, and every
    run rewrites the hours that did not change.
 
-Before a revert to a version without the channel `ext`, delete the rows with this value: the older version cannot read
-them. The outcome `clientError` is only in `apiLogs`, see [API log](mcp.md#api-log).
+After a revert to a version without the channel `ext`, the rows with this value can stay: the older version reads the
+summary of one channel only. The records in `apiLogs` have to be deleted, see [API log](mcp.md#api-log).
 
 ## Recompute
 

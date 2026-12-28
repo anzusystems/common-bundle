@@ -1023,8 +1023,9 @@ and ends at `to` or now; the channel defaults to `mcp`.
 
 Deployment: deploy the release with `enabled: false` first, so every worker knows `ApiLogMessage`, then turn it on.
 Before a revert set `enabled: false`, deploy and wait until the log transport is empty; an older worker cannot decode
-the message. Before a revert to a version without the channel `ext` and the outcome `clientError`, delete the records
-with these values from `apiLogs`: the older version cannot read them.
+the message. After a revert to a version without the channel `ext` and the outcome `clientError`, wait until its worker
+runs and the log transport is empty, then delete the records with these values from `apiLogs`: the older version cannot
+read them and `anzu:api-usage:process` fails until then.
 
 ## Log query bounds
 

@@ -38,7 +38,7 @@
 * BC change: `AnzuKernel::handle()` accepts the `X-Context-ID` header only as a valid UUID, any other value gets a new generated context ID.
 * BC change: requires `symfony/console` 7.3 or newer and, where it is installed, `symfony/rate-limiter` 7.3 or newer. Reading the API log and its hourly summary requires MongoDB 5.2 or newer.
 * `RawArrayHandler::serialize()` returns `null` for `null`. Before, it threw a `SerializerException`.
-* Before a revert to an older version delete the records with the channel `ext` and the outcome `clientError`, the older version cannot read them.
+* After a revert to an older version, when its consumer runs and the transport of the API log has no undelivered messages, delete the records with the channel `ext` or the outcome `clientError` from `apiLogs`. The older version cannot read them and `anzu:api-usage:process` fails until then.
 
 ## [12.4.0](https://github.com/anzusystems/common-bundle/compare/12.3.0...12.4.0) (2026-12-16)
 
