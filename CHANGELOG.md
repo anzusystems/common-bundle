@@ -18,6 +18,7 @@
 * New serializer handlers: `EnumArrayHandler` for a `list<EnumInterface>` property, `QueryEnumArrayHandler`, which also reads comma-separated values of a query parameter, and `RawObjectHandler`, a `RawArrayHandler` for an array with keys that OpenAPI describes as an object.
 * `ResourceLocker::lock()` with `blocking: false` throws the new `ResourceLockedException` when another process holds the lock. It extends `RuntimeException` and keeps the message `locked_by_another_process`.
 * `SerializerExceptionHandler::ERROR` is public.
+* `AnzuKernel::LOAD_BALANCER_IP_HEADER` is protected, so the kernel of an application uses the same name of the header.
 * New API log channel `ApiLogChannel::Ext` (`ext`) for an API of external applications. `McpConnection` has a new last argument `channel` (`mcp` by default), which is not serialized. `ApiLogCollector` takes the channel of tool calls, rejected requests and connection events from the connection.
 * New outcome `ApiLogOutcome::ClientError` (`clientError`) for a call refused because of its request. The hourly summary counts it in `calls`, not in `errors`.
 * `ApiLogCollector::recordRejected()` takes optional `operation`, `params`, `durationMs` and `errorCode`, and `ApiLogAuthFailure` takes optional `params`.

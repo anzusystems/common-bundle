@@ -28,7 +28,7 @@ class AnzuKernel extends Kernel
      * HAProxy is setting this header to each request and removes it on each response,
      * so we can trust it and append it to trusted proxies.
      */
-    private const string LOAD_BALANCER_IP_HEADER = 'X-LoadBalancer-IP';
+    protected const string LOAD_BALANCER_IP_HEADER = 'X-LoadBalancer-IP';
     protected int $userIdAdmin = 1;
     protected int $userIdConsole = 2;
     protected int $userIdAnonymous = 3;
