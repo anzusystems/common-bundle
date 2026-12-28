@@ -69,10 +69,20 @@ final class ApiLogCollector implements ResetInterface
         ));
     }
 
-    public function recordRejected(ApiLogEvent $event, ?int $userId, ?McpConnection $connection): void
-    {
-        $this->record($this->createApiLog(
-            channel: ApiLogChannel::Mcp,
+    /**
+     * @param array<string, mixed>|null $params
+     */
+    public function recordRejected(
+        ApiLogEvent $event,
+        ?int $userId,
+        ?McpConnection $connection,
+        ?string $operation = null,
+        ?array $params = null,
+        ?int $durationMs = null,
+        ?string $errorCode = null,
+    ): void {
+        $apiLog = $this->createApiLog(
+            channel: $this->resolveChannel($connection),
             event: $event,
             outcome: match ($event) {
                 ApiLogEvent::RateLimited => ApiLogOutcome::Limited,
@@ -81,7 +91,12 @@ final class ApiLogCollector implements ResetInterface
             },
             userId: $userId,
             connection: $connection,
-        ));
+        );
+        $apiLog->operation = $operation;
+        $apiLog->params = $params;
+        $apiLog->durationMs = $durationMs;
+        $apiLog->errorCode = $errorCode;
+        $this->record($apiLog);
     }
 
     public function recordAuthFailure(ApiLogAuthFailure $authFailure): void
@@ -95,6 +110,7 @@ final class ApiLogCollector implements ResetInterface
         );
         $apiLog->failureReason = $authFailure->failureReason;
         $apiLog->tokenKind = $authFailure->tokenKind;
+        $apiLog->params = $authFailure->params;
         $this->record($apiLog);
     }
 
@@ -108,7 +124,7 @@ final class ApiLogCollector implements ResetInterface
         ?array $params = null,
     ): void {
         $apiLog = $this->createApiLog(
-            channel: ApiLogChannel::Mcp,
+            channel: $this->resolveChannel($connection),
             event: ApiLogEvent::Connection,
             outcome: ApiLogOutcome::Ok,
             userId: $userId,
@@ -141,7 +157,7 @@ final class ApiLogCollector implements ResetInterface
     private function createToolCallApiLog(ApiLogToolCall $toolCall, ApiLogEvent $event, ApiLogOutcome $outcome): ApiLog
     {
         $apiLog = $this->createApiLog(
-            channel: ApiLogChannel::Mcp,
+            channel: $this->resolveChannel($toolCall->connection),
             event: $event,
             outcome: $outcome,
             userId: $toolCall->userId,
@@ -181,6 +197,11 @@ final class ApiLogCollector implements ResetInterface
         }
 
         return $apiLog;
+    }
+
+    private function resolveChannel(?McpConnection $connection): ApiLogChannel
+    {
+        return $connection->channel ?? ApiLogChannel::Default;
     }
 
     private function record(ApiLog $apiLog): void

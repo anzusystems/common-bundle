@@ -12,6 +12,7 @@ enum ApiLogChannel: string implements EnumInterface
     use BaseEnumTrait;
 
     case Mcp = 'mcp';
+    case Ext = 'ext';
 
     public const ApiLogChannel Default = self::Mcp;
 }

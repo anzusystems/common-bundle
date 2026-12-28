@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AnzuSystems\CommonBundle\Mcp\Security;
 
 use AnzuSystems\CommonBundle\Log\Model\ApiLogCredential;
+use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\SerializerBundle\Attributes\Serialize;
 
@@ -19,6 +20,8 @@ final readonly class McpConnection
         public ?string $clientId,
         #[Serialize]
         public string $clientName,
+        // Not serialized: hosts store the serialized connection with their data and return it in their API.
+        public ApiLogChannel $channel = ApiLogChannel::Mcp,
     ) {
     }
 

@@ -18,10 +18,10 @@ A row of `AbstractApiUsageHourly` sums the records of one UTC hour for one key:
 | `credentialType`, `credentialId` | the connection (`McpAuthMethod` and its id) |
 | `operation` | the tool; `null` for rows without a tool |
 | `credentialName`, `credentialClientId`, `clientName` | from the newest record of the hour, `credentialName` without the spaces around it |
-| `calls` | `toolCall` records |
+| `calls` | `toolCall` records of every `outcome` |
 | `writes` | successful tool calls of write tools |
 | `confirmations` | `confirmation` records |
-| `errors`, `denied`, `limited` | tool calls by `outcome` (`error`, `denied`, `limited`) and `accessDenied` / `rateLimited` records |
+| `errors`, `denied`, `limited` | tool calls by `outcome` (`error`, `denied`, `limited`) and `accessDenied` / `rateLimited` records; a `clientError` is in none of them |
 | `authFailures` | `authFailure` records except `missingToken` |
 | `unknownTokenFailures` | `authFailure` records with `malformedToken`, `unknownToken` or `legacyTokenRejected` |
 | `expiredTokenFailures` | `authFailure` records with `expired`; `authFailures` counts them too |
@@ -84,6 +84,9 @@ filter asks for it.
    Doctrine reads the `hour` column in the time zone of PHP: another zone shifts the hours of the statistics, and every
    run rewrites the hours that did not change.
 
+Before a revert to a version without the channel `ext`, delete the rows with this value: the older version cannot read
+them. The outcome `clientError` is only in `apiLogs`, see [API log](mcp.md#api-log).
+
 ## Recompute
 
 ```console
@@ -133,14 +136,16 @@ the `from` and `until` hours, and optionally `userId` or one connection (`creden
 `from`. Only `findConnectionHistories()` takes the channel, a batch of connections and its own `from` and `until` instead.
 
 * `findTotals()`: `ApiUsageTotals` of the filter.
-* `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client` or `connection`), and the
-  sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
+* `findSeries()`: the calls in time for the `limit` largest keys (`ApiUsageSeriesBy`: `client`, `connection` or `user`),
+  and the sum of all other keys. Without `daySegments` the points are hours; with `ApiUsageDaySegment` list (UTC range and offset
   of each local day part, in time order) they are local days and `at` is the local midnight, also on a day when the
   offset changes. The first segment has the offset valid at the local midnight of the first day, not the one valid at
   `from`: when `from` is later on the day the offset changes, the list still starts with the segment before the change.
   `ApiUsageKeySeries::getKey()` is the key of a series: the key of the connection,
   `ApiLogCredential::createKey()`, by connection, and the key of the client, `ApiLogCredential::createClientKey()`
-  (`"{credentialType}:{credentialName}"`, an empty name without one), by client.
+  (`"{credentialType}:{credentialName}"`, an empty name without one), by client. By user it is
+  `"{credentialType}:user:{userId}"`: a user with both credential types has two series, and only these series have a
+  `userId`.
 * `findUserStats()`: the users with the most calls, with the calls of the previous period.
 * `findToolStats()`, `findClientStats()`: the tools and clients with the most calls.
 * `findConnectionStats()`: the connections of one user, with their countries.

@@ -23,6 +23,9 @@ final class ApiLogAuthFailureFilter
     #[Serialize]
     public ?DateTimeImmutable $to = null;
 
+    #[Serialize]
+    public ?int $userId = null;
+
     /**
      * @var list<string>
      */

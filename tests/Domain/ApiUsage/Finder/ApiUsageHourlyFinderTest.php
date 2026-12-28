@@ -37,6 +37,7 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
     private const string TOOL_A = 'tool_a';
     private const string TOOL_B = 'tool_b';
     private const string TOKEN_A = 'Token A';
+    private const string TOKEN_B = 'Token B';
     private const string CLIENT_B = 'Client B';
     private const string COUNTRY_SK = 'SK';
     private const string COUNTRY_CZ = 'CZ';
@@ -120,6 +121,25 @@ final class ApiUsageHourlyFinderTest extends AnzuKernelTestCase
             static fn (ApiUsageKeySeries $keySeries): array => [$keySeries->credentialType, $keySeries->credentialId, $keySeries->credentialName, $keySeries->calls],
         )->getValues());
         self::assertSame([], $series->otherPoints->getValues());
+    }
+
+    public function testSeriesByUserJoinsTheirConnections(): void
+    {
+        $this->insertRow(hour: $this->createHour(5), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 10, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 3);
+        $this->insertRow(hour: $this->createHour(6), userId: self::USER_ONE, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 11, credentialName: self::TOKEN_B, operation: self::TOOL_A, calls: 2);
+        $this->insertRow(hour: $this->createHour(5), userId: self::USER_TWO, credentialType: McpAuthMethod::PersonalAccessToken, credentialId: 12, credentialName: self::TOKEN_A, operation: self::TOOL_A, calls: 4);
+        $this->insertRow(hour: $this->createHour(7), userId: self::USER_ONE, credentialType: McpAuthMethod::OAuth, credentialId: 20, credentialName: self::CLIENT_B, operation: self::TOOL_A, calls: 1);
+
+        $series = $this->finder->findSeries(filter: $this->createFilter(), seriesBy: ApiUsageSeriesBy::User, limit: 1);
+
+        self::assertSame([[McpAuthMethod::PersonalAccessToken, self::USER_ONE, 5]], $series->keySeries->map(
+            static fn (ApiUsageKeySeries $keySeries): array => [$keySeries->credentialType, $keySeries->userId, $keySeries->calls],
+        )->getValues());
+        self::assertSame(
+            [['2026-11-10 05:00', 3], ['2026-11-10 06:00', 2]],
+            $this->toPointPairs($series->keySeries->first()->points->getValues()),
+        );
+        self::assertSame([['2026-11-10 05:00', 4], ['2026-11-10 07:00', 1]], $this->toPointPairs($series->otherPoints->getValues()));
     }
 
     public function testKeysOverTheLimitAreSummedInTheOtherPoints(): void

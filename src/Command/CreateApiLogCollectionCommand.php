@@ -109,6 +109,7 @@ final class CreateApiLogCollectionCommand extends Command
             ]],
             [self::INDEX_KEY => [ApiLog::FIELD_CONTEXT_ID => MongoHelper::SORT_ASC]],
             [self::INDEX_KEY => [ApiLog::FIELD_IP => MongoHelper::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
+            [self::INDEX_KEY => [ApiLog::FIELD_CHANNEL => MongoHelper::SORT_ASC, MongoHelper::FIELD_ID => MongoHelper::SORT_DESC]],
             [
                 self::INDEX_KEY => [ApiLog::FIELD_DATETIME => MongoHelper::SORT_DESC],
                 self::PARTIAL_FILTER_EXPRESSION => [ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value],

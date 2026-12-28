@@ -12,6 +12,8 @@ use Doctrine\Common\Collections\Collection;
 
 final readonly class ApiUsageKeySeries
 {
+    private const string USER_KEY_FORMAT = '%s:user:%d';
+
     /**
      * @param Collection<int, ApiUsagePoint> $points
      */
@@ -21,11 +23,15 @@ final readonly class ApiUsageKeySeries
         public ?string $credentialName,
         public int $calls,
         public Collection $points = new ArrayCollection(),
+        public ?int $userId = null,
     ) {
     }
 
     public function getKey(): string
     {
+        if (is_int($this->userId)) {
+            return sprintf(self::USER_KEY_FORMAT, $this->credentialType->value, $this->userId);
+        }
         if (is_int($this->credentialId)) {
             return ApiLogCredential::createKey(type: $this->credentialType, id: $this->credentialId);
         }

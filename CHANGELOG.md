@@ -18,6 +18,12 @@
 * New serializer handlers: `EnumArrayHandler` for a `list<EnumInterface>` property, `QueryEnumArrayHandler`, which also reads comma-separated values of a query parameter, and `RawObjectHandler`, a `RawArrayHandler` for an array with keys that OpenAPI describes as an object.
 * `ResourceLocker::lock()` with `blocking: false` throws the new `ResourceLockedException` when another process holds the lock. It extends `RuntimeException` and keeps the message `locked_by_another_process`.
 * `SerializerExceptionHandler::ERROR` is public.
+* New API log channel `ApiLogChannel::Ext` (`ext`) for an API of external applications. `McpConnection` has a new last argument `channel` (`mcp` by default), which is not serialized. `ApiLogCollector` takes the channel of tool calls, rejected requests and connection events from the connection.
+* New outcome `ApiLogOutcome::ClientError` (`clientError`) for a call refused because of its request. The hourly summary counts it in `calls`, not in `errors`.
+* `ApiLogCollector::recordRejected()` takes optional `operation`, `params`, `durationMs` and `errorCode`, and `ApiLogAuthFailure` takes optional `params`.
+* `ApiLogAuthFailureFilter` has an optional `userId`.
+* `ApiUsageSeriesBy::User` (`user`) gives one series per user and credential type. `ApiUsageKeySeries` has a new optional `userId`.
+* `anzu:api-log:create-collection` creates the index `{channel, _id}` for the list of calls of one channel. Run the command again after the update.
 
 ### Changes
 * BC change: new config section `api_log`. `enabled` defaults to `false`: nothing is sent and MCP tool calls go to `mcpLogs` as before. The `mongo` options default to `logs.journal.mongo` with the collection `apiLogs`. Without `usage_hourly_entity_class` the hourly summary, its command and `ApiUsageHourlyFinder` are not registered. Without `usage_hourly_retention_days` (at least 31) no summary row is deleted, without `rejected_request_rate_limiter` every 403 and 429 of the MCP endpoint is written.
@@ -31,6 +37,7 @@
 * BC change: `AnzuKernel::handle()` accepts the `X-Context-ID` header only as a valid UUID, any other value gets a new generated context ID.
 * BC change: requires `symfony/console` 7.3 or newer and, where it is installed, `symfony/rate-limiter` 7.3 or newer. Reading the API log and its hourly summary requires MongoDB 5.2 or newer.
 * `RawArrayHandler::serialize()` returns `null` for `null`. Before, it threw a `SerializerException`.
+* Before a revert to an older version delete the records with the channel `ext` and the outcome `clientError`, the older version cannot read them.
 
 ## [12.4.0](https://github.com/anzusystems/common-bundle/compare/12.3.0...12.4.0) (2026-12-16)
 

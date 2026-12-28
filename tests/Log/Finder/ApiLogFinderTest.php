@@ -54,6 +54,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     private const string QUERY_DATETIME_FORMAT = 'Y-m-d\TH:i:s.u\Z';
     private const array QUERY_DATETIME_FIELDS = ['from', 'to'];
     private const string HOUR_FORMAT = 'Y-m-d H:00:00';
+    private const string TEN_MINUTES_AGO = '-10 minutes';
 
     private ApiLogFinder $finder;
 
@@ -180,7 +181,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
     {
         $now = new DateTimeImmutable();
         $this->insertApiLogs(...array_map(
-            fn (ApiLogEvent $event): ApiLog => $this->createApiLog(datetime: $now->modify('-10 minutes'), event: $event, userId: self::USER_ONE),
+            fn (ApiLogEvent $event): ApiLog => $this->createApiLog(datetime: $now->modify(self::TEN_MINUTES_AGO), event: $event, userId: self::USER_ONE),
             ApiLogEvent::cases(),
         ));
 
@@ -242,6 +243,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         return [
             'no filter' => [[], [[self::IP_TWO, 3], [self::IP_ONE, 3], [self::IP_THREE, 1]]],
             'failure reasons' => [['failureReasons' => self::REVOKED_TOKEN], [[self::IP_THREE, 1], [self::IP_ONE, 1]]],
+            'user' => [['userId' => (string) self::USER_ONE], [[self::IP_ONE, 1]]],
         ];
     }
 
@@ -333,12 +335,12 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $this->insertApiLogs(
             $this->createAuthFailure(datetime: $now->modify('-30 minutes'), ip: self::IP_ONE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL),
             $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_ONE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL),
-            $this->createAuthFailure(datetime: $now->modify('-10 minutes'), ip: self::IP_ONE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_PYTHON),
+            $this->createAuthFailure(datetime: $now->modify(self::TEN_MINUTES_AGO), ip: self::IP_ONE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_PYTHON, userId: self::USER_ONE),
             $this->createAuthFailure(datetime: $now->modify('-9 minutes'), ip: self::IP_TWO, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL),
             $this->createAuthFailure(datetime: $now->modify('-8 minutes'), ip: self::IP_TWO, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL),
             $this->createAuthFailure(datetime: $now->modify('-7 minutes'), ip: self::IP_ONE, reason: ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON, userAgent: self::USER_AGENT_PYTHON),
             $this->createAuthFailure(datetime: $now->modify('-1 minute'), ip: self::IP_TWO, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL),
-            $this->createAuthFailure(datetime: $now->modify('-2 minutes'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_CURL),
+            $this->createAuthFailure(datetime: $now->modify('-2 minutes'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_CURL, userId: self::USER_TWO),
             $this->createCall(datetime: $now->modify('-3 minutes'), ip: self::IP_THREE),
             $this->createAuthFailure(datetime: $now->modify('-32 days'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_CURL),
             $this->createAuthFailure(datetime: $now->modify('+30 minutes'), ip: self::IP_THREE, reason: self::REVOKED_TOKEN, userAgent: self::USER_AGENT_CURL),
@@ -358,7 +360,7 @@ final class ApiLogFinderTest extends AnzuKernelTestCase
         $c = $this->createApiLog(datetime: $now->modify('-30 minutes'), event: ApiLogEvent::AccessDenied, outcome: ApiLogOutcome::Denied, userId: self::USER_ONE, connection: $clientB);
         $c->ip = self::IP_ONE;
         $d = $this->createAuthFailure(datetime: $now->modify('-20 minutes'), ip: self::IP_THREE, reason: self::UNKNOWN_TOKEN, userAgent: self::USER_AGENT_CURL);
-        $e = $this->createApiLog(datetime: $now->modify('-10 minutes'), event: ApiLogEvent::Connection, userId: self::USER_TWO, connection: $tokenC);
+        $e = $this->createApiLog(datetime: $now->modify(self::TEN_MINUTES_AGO), event: ApiLogEvent::Connection, userId: self::USER_TWO, connection: $tokenC);
         $e->operation = ApiLogConnectionOperation::Created->value;
         $f = $this->createCall(datetime: $now->modify('+30 minutes'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);
         $old = $this->createCall(datetime: $now->modify('-32 days'), ip: self::IP_ONE, userId: self::USER_ONE, connection: $tokenA);

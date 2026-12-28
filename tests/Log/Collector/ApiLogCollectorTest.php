@@ -7,6 +7,7 @@ namespace AnzuSystems\CommonBundle\Tests\Log\Collector;
 use AnzuSystems\CommonBundle\Log\Collector\ApiLogCollector;
 use AnzuSystems\CommonBundle\Log\Model\ApiLog;
 use AnzuSystems\CommonBundle\Log\Model\ApiLogAuthFailure;
+use AnzuSystems\CommonBundle\Log\Model\ApiLogToolCall;
 use AnzuSystems\CommonBundle\Mcp\Security\McpConnection;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogChannel;
 use AnzuSystems\CommonBundle\Model\Enum\ApiLogConnectionOperation;
@@ -16,6 +17,7 @@ use AnzuSystems\CommonBundle\Model\Enum\McpAuthMethod;
 use AnzuSystems\CommonBundle\Tests\AnzuKernelTestCase;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogCollectorFactory;
 use AnzuSystems\CommonBundle\Tests\Data\Log\ApiLogTestTrait;
+use Closure;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
@@ -40,6 +42,10 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
     private const string PARAM_VALUES = 'values';
     private const string FAILURE_REASON = 'unknownToken';
     private const string TOKEN_KIND = 'personalAccessToken';
+    private const string OPERATION = 'example-export';
+    private const array PARAMS = ['identifier' => self::OPERATION];
+    private const string ERROR_CODE = 'export_not_assigned';
+    private const int DURATION_MS = 15;
 
     private ApiLogCollector $collector;
     private RequestStack $requestStack;
@@ -136,6 +142,74 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         self::assertSame(self::CONNECTION_ID, $document[ApiLog::FIELD_CREDENTIAL][ApiLog::KEY_ID]);
     }
 
+    /**
+     * @dataProvider connectionRecordProvider
+     *
+     * @param Closure(ApiLogCollector, McpConnection): void $record
+     * @param array<string, mixed> $expectedValues
+     */
+    public function testRecordHasTheChannelOfItsConnection(Closure $record, array $expectedValues): void
+    {
+        $record($this->collector, $this->createConnection(ApiLogChannel::Ext));
+
+        $document = $this->findApiLogDocuments()[0];
+        self::assertSame(ApiLogChannel::Ext->value, $document[ApiLog::FIELD_CHANNEL]);
+        self::assertSame($expectedValues, array_intersect_key($document, $expectedValues));
+    }
+
+    /**
+     * @return array<string, array{Closure(ApiLogCollector, McpConnection): void, array<string, mixed>}>
+     */
+    public static function connectionRecordProvider(): array
+    {
+        return [
+            'tool call' => [
+                static fn (ApiLogCollector $collector, McpConnection $connection) => $collector->recordToolCall(
+                    toolCall: new ApiLogToolCall(
+                        operation: self::OPERATION,
+                        userId: self::USER_ID,
+                        connection: $connection,
+                        client: null,
+                        params: self::PARAMS,
+                        write: false,
+                        durationMs: self::DURATION_MS,
+                    ),
+                    outcome: ApiLogOutcome::Ok,
+                    errorCode: null,
+                    error: null,
+                    responseBytes: null,
+                ),
+                [ApiLog::FIELD_EVENT => ApiLogEvent::ToolCall->value],
+            ],
+            'rejected request' => [
+                static fn (ApiLogCollector $collector, McpConnection $connection) => $collector->recordRejected(
+                    event: ApiLogEvent::AccessDenied,
+                    userId: self::USER_ID,
+                    connection: $connection,
+                    operation: self::OPERATION,
+                    params: self::PARAMS,
+                    durationMs: self::DURATION_MS,
+                    errorCode: self::ERROR_CODE,
+                ),
+                [
+                    ApiLog::FIELD_EVENT => ApiLogEvent::AccessDenied->value,
+                    ApiLog::FIELD_OPERATION => self::OPERATION,
+                    ApiLog::FIELD_PARAMS => self::PARAMS,
+                    ApiLog::FIELD_ERROR_CODE => self::ERROR_CODE,
+                    ApiLog::FIELD_DURATION_MS => self::DURATION_MS,
+                ],
+            ],
+            'connection event' => [
+                static fn (ApiLogCollector $collector, McpConnection $connection) => $collector->recordConnectionEvent(
+                    connection: $connection,
+                    userId: self::USER_ID,
+                    operation: ApiLogConnectionOperation::Created,
+                ),
+                [ApiLog::FIELD_EVENT => ApiLogEvent::Connection->value],
+            ],
+        ];
+    }
+
     public function testAuthFailureOfAKnownConnectionHasItsOwner(): void
     {
         $this->collector->recordAuthFailure(new ApiLogAuthFailure(
@@ -144,12 +218,14 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
             tokenKind: self::TOKEN_KIND,
             connection: $this->createConnection(),
             userId: self::USER_ID,
+            params: self::PARAMS,
         ));
 
         $document = $this->findApiLogDocuments()[0];
         self::assertSame(ApiLogEvent::AuthFailure->value, $document[ApiLog::FIELD_EVENT]);
         self::assertSame(self::FAILURE_REASON, $document[ApiLog::FIELD_FAILURE_REASON]);
         self::assertSame(self::TOKEN_KIND, $document[ApiLog::FIELD_TOKEN_KIND]);
+        self::assertSame(self::PARAMS, $document[ApiLog::FIELD_PARAMS]);
         self::assertSame(self::USER_ID, $document[ApiLog::FIELD_USER_ID]);
         self::assertSame(McpAuthMethod::PersonalAccessToken->value, $document[ApiLog::FIELD_CREDENTIAL][ApiLog::KEY_TYPE]);
         self::assertSame(self::CONNECTION_ID, $document[ApiLog::FIELD_CREDENTIAL][ApiLog::KEY_ID]);
@@ -175,13 +251,14 @@ final class ApiLogCollectorTest extends AnzuKernelTestCase
         return Request::create(uri: '/mcp', server: ['REMOTE_ADDR' => self::CLIENT_IP]);
     }
 
-    private function createConnection(): McpConnection
+    private function createConnection(ApiLogChannel $channel = ApiLogChannel::Mcp): McpConnection
     {
         return new McpConnection(
             authMethod: McpAuthMethod::PersonalAccessToken,
             id: self::CONNECTION_ID,
             clientId: null,
             clientName: 'Example Token',
+            channel: $channel,
         );
     }
 

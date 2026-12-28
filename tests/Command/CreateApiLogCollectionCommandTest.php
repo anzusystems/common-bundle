@@ -50,12 +50,13 @@ final class CreateApiLogCollectionCommandTest extends AnzuKernelTestCase
                 [ApiLog::FIELD_CREDENTIAL_TYPE => 1, ApiLog::FIELD_CREDENTIAL_ID => 1, ApiLog::FIELD_ID => -1],
                 [ApiLog::FIELD_CONTEXT_ID => 1],
                 [ApiLog::FIELD_IP => 1, ApiLog::FIELD_ID => -1],
+                [ApiLog::FIELD_CHANNEL => 1, ApiLog::FIELD_ID => -1],
                 [ApiLog::FIELD_DATETIME => -1],
             ],
             array_map(static fn (IndexInfo $index): array => $index->getKey(), $indexes),
         );
         self::assertSame(CreateApiLogCollectionCommand::TTL_SECONDS, $indexes[1][self::EXPIRE_AFTER_SECONDS]);
-        self::assertSame([ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value], (array) $indexes[6]['partialFilterExpression']);
+        self::assertSame([ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure->value], (array) $indexes[7]['partialFilterExpression']);
     }
 
     public function testTtlIndexWithAnotherValueIsChanged(): void

@@ -255,6 +255,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
             $this->createAuthFailure($at(13), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             $this->createConnectionEvent($at(14), $newName),
             $this->createAuthFailure($at(15), ApiUsageHourlyFactory::EXPIRED_TOKEN_FAILURE_REASON),
+            $this->createToolCall(datetime: $at(16), connection: $newName, outcome: ApiLogOutcome::ClientError),
             $this->createAuthFailure($hour->modify(self::PREVIOUS_HOUR_START), ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON),
             ...$this->createBreakdownRecords($at(20)),
         ];
@@ -266,7 +267,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
         self::assertCount(4, $rows);
         $toolRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: self::TOOL_A);
         self::assertSame(
-            [5, 1, 1, 1, 1, 1, 0, 0, 0, 2, 45, 30, 150, self::TOKEN_NEW],
+            [6, 1, 1, 1, 1, 1, 0, 0, 0, 2, 45, 30, 150, self::TOKEN_NEW],
             [
                 $toolRow->getCalls(),
                 $toolRow->getWrites(),
@@ -284,7 +285,7 @@ final class ProcessApiUsageCommandTest extends AnzuKernelTestCase
                 $toolRow->getCredentialName(),
             ],
         );
-        self::assertSame([[null, 5], [self::COUNTRY_SK, 1]], $this->toPairs($this->readBreakdown($toolRow)->countries));
+        self::assertSame([[null, 6], [self::COUNTRY_SK, 1]], $this->toPairs($this->readBreakdown($toolRow)->countries));
 
         $rejectedRow = $this->findRow(rows: $rows, subjectId: self::USER_ID, operation: null);
         self::assertSame([0, 1, 1], [$rejectedRow->getCalls(), $rejectedRow->getDenied(), $rejectedRow->getLimited()]);

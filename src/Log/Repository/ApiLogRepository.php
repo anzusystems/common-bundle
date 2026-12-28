@@ -101,6 +101,7 @@ final readonly class ApiLogRepository extends AbstractApiLogRepository
             ...$this->createFilterQueries([
                 ApiLog::FIELD_EVENT => ApiLogEvent::AuthFailure,
                 ApiLog::FIELD_CHANNEL => $filter->channel,
+                ApiLog::FIELD_USER_ID => $filter->userId,
             ]),
             ApiLog::FIELD_FAILURE_REASON => empty($filter->failureReasons)
                 ? Query::ne(ApiUsageHourlyFactory::MISSING_TOKEN_FAILURE_REASON)

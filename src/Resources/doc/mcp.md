@@ -931,6 +931,12 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
 `tokenKind`, `write`, `durationMs`, `responseBytes` (the length of the text content of that call's result), `ip`,
 `country`, `asn` and `userAgent` (300 characters at most). `ApiLog` owns the field names and the limits.
 
+* `channel` is `mcp` for the MCP API (the default) or `ext` for an API of external applications that a host logs with
+  `ApiLogCollector`. A `toolCall`, `confirmation`, `accessDenied`, `rateLimited` and `connection` record has the channel of
+  its connection (`McpConnection::$channel`, not serialized), or `mcp` without a connection; an `authFailure` record has
+  the channel of its `ApiLogAuthFailure`.
+* `outcome` `clientError` is a call refused because the request of the caller is wrong, not because of an error of the
+  API. The MCP API does not use it.
 * Never written: a token or any part of it, the body of a response, `initialize` and `tools/list`.
 * `params`: every text 1 000 characters at most, an infinite number (`1e999`) as the text `INF`, an empty key and a
   null byte in a key as the character `U+FFFD`; when the whole JSON is longer than `ApiLog::PARAMS_MAX_BYTES`
@@ -960,8 +966,10 @@ constructor and exposes it as the read-only `$errorCode`; a subclass of the host
 TTL is changed with `collMod`:
 
 1. `{datetime: 1}` with `expireAfterSeconds` of `ApiLog::RETENTION_DAYS` (31 days);
-2. `{userId: 1, _id: -1}`, `{"credential.type": 1, "credential.id": 1, _id: -1}` and `{ip: 1, _id: -1}`: the call list
-   is sorted by `_id` only, so the index covers the filter and the sort and the query stops after `limit + 1` documents;
+2. `{userId: 1, _id: -1}`, `{"credential.type": 1, "credential.id": 1, _id: -1}`, `{ip: 1, _id: -1}` and
+   `{channel: 1, _id: -1}`: the call list is sorted by `_id` only, so the index covers the filter and the sort and the
+   query stops after `limit + 1` documents. The last one is for the calls of one channel without another filter, which
+   would otherwise skip all records of the other channel;
 3. `{contextId: 1}`;
 4. `{datetime: -1}` with `partialFilterExpression: {event: "authFailure"}`: the rejected authentications grouped by IP.
 
@@ -984,6 +992,9 @@ For other bundles:
 * `ApiLogCollector::recordAuthFailure(ApiLogAuthFailure)` and `recordConnectionEvent(McpConnection, int $userId,
   ApiLogConnectionOperation, ?array $params = null)`. The collector is a service whenever the bundle is loaded, also with
   `logs` or `api_log` disabled; then it sends nothing.
+* `ApiLogCollector::recordRejected(ApiLogEvent, ?int $userId, ?McpConnection)` writes an `accessDenied` or a `rateLimited`
+  record. The optional `operation`, `params`, `durationMs` and `errorCode` go to the fields of the same name;
+  `ApiLogAuthFailure` takes optional `params` too. The limits of `params` above hold for both.
 * An authenticator calls `recordAuthFailure()` from its `onAuthenticationFailure()` when its own write limit accepts the
   record; this bundle does not listen to `LoginFailureEvent`.
 * `AuditLogResourceHelper::excludeContentFromLogs()` keeps a request body with a secret out of the app and audit logs.
@@ -999,8 +1010,9 @@ summary. The filters in `Log\Model\Filter` are request DTOs a controller takes w
   returns only `toolCall`, `confirmation`, `rateLimited` and `accessDenied` records: all four without `events`, other
   requested events are dropped, and the list is empty when none is left. The other events of a user can hold the data of
   somebody else, e.g. the ID, IP and User-Agent of an admin who revoked the connection.
-* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `failureReasons`, `limit` and `offset`. Without `failureReasons` the
-  groups leave out `missingToken`, the first request of a client that is only about to connect.
+* `ApiLogAuthFailureFilter`: `channel`, `from`, `to`, `userId`, `failureReasons`, `limit` and `offset`. With `userId` the
+  groups count only the rejected authentications with a known token of that user. Without `failureReasons` the groups
+  leave out `missingToken`, the first request of a client that is only about to connect.
 
 A list is one parameter with the values separated by commas (`outcomes=ok,error`); `outcomes` and `events` also take
 `outcomes[]=ok&outcomes[]=error`, `contextIds` and `failureReasons` only the commas. An unknown enum value or date fails
@@ -1011,7 +1023,8 @@ and ends at `to` or now; the channel defaults to `mcp`.
 
 Deployment: deploy the release with `enabled: false` first, so every worker knows `ApiLogMessage`, then turn it on.
 Before a revert set `enabled: false`, deploy and wait until the log transport is empty; an older worker cannot decode
-the message.
+the message. Before a revert to a version without the channel `ext` and the outcome `clientError`, delete the records
+with these values from `apiLogs`: the older version cannot read them.
 
 ## Log query bounds
 

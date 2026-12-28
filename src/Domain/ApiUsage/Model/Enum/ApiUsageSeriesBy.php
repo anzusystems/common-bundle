@@ -13,6 +13,7 @@ enum ApiUsageSeriesBy: string implements EnumInterface
 
     case Client = 'client';
     case Connection = 'connection';
+    case User = 'user';
 
     public const ApiUsageSeriesBy Default = self::Client;
 }

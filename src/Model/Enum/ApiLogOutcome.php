@@ -13,6 +13,7 @@ enum ApiLogOutcome: string implements EnumInterface
 
     case Ok = 'ok';
     case Error = 'error';
+    case ClientError = 'clientError';
     case Denied = 'denied';
     case Limited = 'limited';
     case Unauthenticated = 'unauthenticated';

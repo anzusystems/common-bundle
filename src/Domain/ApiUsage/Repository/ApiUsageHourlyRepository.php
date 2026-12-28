@@ -779,6 +779,14 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
 
             return;
         }
+        if ($seriesBy->is(ApiUsageSeriesBy::User)) {
+            $queryBuilder
+                ->addSelect($this->field(self::FIELD_SUBJECT_ID) . ' AS ' . self::RESULT_USER_ID)
+                ->addGroupBy($this->field(self::FIELD_SUBJECT_ID))
+                ->addOrderBy(self::RESULT_USER_ID, Order::Ascending->value);
+
+            return;
+        }
         $queryBuilder
             ->addSelect($this->field(self::FIELD_CREDENTIAL_ID) . ' AS ' . self::RESULT_CREDENTIAL_ID)
             ->addSelect(sprintf('MAX(%s) AS %s', $this->field(self::FIELD_CREDENTIAL_NAME), self::RESULT_CREDENTIAL_NAME))
@@ -835,14 +843,20 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
     {
         $valuesByType = [];
         foreach ($keySeries as $series) {
-            $valuesByType[$series->credentialType->value][] = $seriesBy->is(ApiUsageSeriesBy::Client)
-                ? $series->credentialName
-                : $series->credentialId;
+            $valuesByType[$series->credentialType->value][] = match ($seriesBy) {
+                ApiUsageSeriesBy::Client => $series->credentialName,
+                ApiUsageSeriesBy::Connection => $series->credentialId,
+                ApiUsageSeriesBy::User => $series->userId,
+            };
         }
 
         return $this->addCredentialTypeCondition(
             queryBuilder: $queryBuilder,
-            valueField: $seriesBy->is(ApiUsageSeriesBy::Client) ? self::FIELD_CREDENTIAL_NAME : self::FIELD_CREDENTIAL_ID,
+            valueField: match ($seriesBy) {
+                ApiUsageSeriesBy::Client => self::FIELD_CREDENTIAL_NAME,
+                ApiUsageSeriesBy::Connection => self::FIELD_CREDENTIAL_ID,
+                ApiUsageSeriesBy::User => self::FIELD_SUBJECT_ID,
+            },
             valuesByType: $valuesByType,
         );
     }
@@ -979,8 +993,9 @@ final class ApiUsageHourlyRepository extends AbstractAnzuRepository
         return new ApiUsageKeySeries(
             credentialType: $this->createAuthMethod($result[self::RESULT_CREDENTIAL_TYPE]),
             credentialId: $this->readNullableInt($result[self::RESULT_CREDENTIAL_ID] ?? null),
-            credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME]),
+            credentialName: $this->readNullableString($result[self::RESULT_CREDENTIAL_NAME] ?? null),
             calls: (int) $result[self::RESULT_CALLS],
+            userId: $this->readNullableInt($result[self::RESULT_USER_ID] ?? null),
         );
     }
 
