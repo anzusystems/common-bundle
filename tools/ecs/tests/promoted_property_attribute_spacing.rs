@@ -13,11 +13,16 @@ fn fixes_like_the_php_fixer() {
         let name = case.get("name").and_then(Value::as_str).unwrap();
         let input = case.get("input").and_then(Value::as_str).unwrap();
         let expected = case.get("expected").and_then(Value::as_str).unwrap();
-        let mut s = Stream::from_source(input.as_bytes());
-        let fixer = PromotedPropertyAttributeSpacing;
-        if fixer.is_candidate(&s) {
-            fixer.fix(&mut s);
-        }
-        assert_eq!(String::from_utf8(s.render()).unwrap(), expected, "{name}");
+        assert_eq!(fix(input), expected, "{name}");
+        assert_eq!(fix(expected), expected, "{name}, already fixed");
     }
+}
+
+fn fix(src: &str) -> String {
+    let mut s = Stream::from_source(src.as_bytes());
+    let fixer = PromotedPropertyAttributeSpacing;
+    if fixer.is_candidate(&s) {
+        fixer.fix(&mut s);
+    }
+    String::from_utf8(s.render()).unwrap()
 }

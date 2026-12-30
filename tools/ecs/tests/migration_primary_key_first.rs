@@ -50,9 +50,9 @@ fn keeps_older_migrations_and_other_files() {
         fix(Path::new("/app/src/Entity/Foo.php"), UNSORTED),
         UNSORTED
     );
-    let mut s = Stream::from_source(UNSORTED.as_bytes());
+    let s = Stream::from_source(UNSORTED.as_bytes());
     assert!(
-        !MigrationPrimaryKeyFirst.fix(&mut s),
+        !MigrationPrimaryKeyFirst.is_candidate(&s),
         "a stream without a path"
     );
 }

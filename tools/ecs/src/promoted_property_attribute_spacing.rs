@@ -36,8 +36,10 @@ impl Fixer for PromotedPropertyAttributeSpacing {
     }
 
     fn is_candidate(&self, s: &Stream) -> bool {
-        (0..s.len()).any(|i| s.kind(i) == Kind::AttributeStart)
-            && (0..s.len()).any(|i| is_promotion(s, i))
+        let index = s.index();
+        index.has_kind(Kind::AttributeStart)
+            && index.has_word(b"__construct")
+            && index.has_any_word(PROMOTION_KEYWORDS)
     }
 
     fn fix(&self, s: &mut Stream) -> bool {

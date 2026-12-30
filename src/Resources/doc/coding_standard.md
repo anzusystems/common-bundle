@@ -9,13 +9,17 @@ The bundle has two fixers for [ECS](https://github.com/ecsphp/ecs). Register the
 
 ECS runs `vendor/bin/ecs check` in its fast blink engine when the engine knows every rule of `ecs.php`. The engine bundled with ECS does not know these two fixers, so ECS falls back to its PHP engine.
 
-`tools/ecs` is a build of the engine with both fixers, for Linux on amd64. On another platform ECS uses its PHP engine. Point ECS at it with `ECS_BLINK_BIN`:
+`tools/ecs` is a build of the engine with both fixers, for Linux on amd64. Call `BlinkBinary::register()` in `ecs.php`, before the config:
 
-```bash
-ECS_BLINK_BIN="$(vendor/anzusystems/common-bundle/tools/ecs/blink-bin)" vendor/bin/ecs check
+```php
+use AnzuSystems\CommonBundle\CodingStandard\BlinkBinary;
+
+BlinkBinary::register();
+
+return ECSConfig::configure()
 ```
 
-`blink-bin` prints the binary only when it was built for the installed version of ECS: `tools/ecs/blink.version` has to be the same as `vendor/symplify/easy-coding-standard/bin/blink.version`. Otherwise it prints nothing, and ECS uses its PHP engine.
+It sets `ECS_BLINK_BIN` to the binary when it runs on Linux on amd64 and `tools/ecs/blink.version` is the same as `bin/blink.version` of the installed ECS. With another version it prints a warning, and ECS uses its PHP engine, as it does on another platform. An `ECS_BLINK_BIN` set before keeps its value.
 
 ## Upgrade of ECS
 

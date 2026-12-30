@@ -35,14 +35,10 @@ impl Fixer for MigrationPrimaryKeyFirst {
     }
 
     fn is_candidate(&self, s: &Stream) -> bool {
-        s.path.as_deref().is_some_and(is_last_migration)
-            && (0..s.len()).any(|i| s.kind(i) == Kind::String)
+        s.path.as_deref().is_some_and(is_last_migration) && s.index().has_kind(Kind::String)
     }
 
     fn fix(&self, s: &mut Stream) -> bool {
-        if !self.is_candidate(s) {
-            return false;
-        }
         let mut changed = false;
         for i in 0..s.len() {
             if s.kind(i) != Kind::String {
