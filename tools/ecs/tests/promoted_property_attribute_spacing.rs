@@ -1,0 +1,23 @@
+use anzu_ecs::PromotedPropertyAttributeSpacing;
+use ecs_rust::extend::{Fixer, Stream};
+use ecs_rust::json::Value;
+
+/// The cases of tests/CodingStandard/Fixer/PromotedPropertyAttributeSpacingFixerTest.php
+#[test]
+fn fixes_like_the_php_fixer() {
+    let json = include_str!("promoted_property_attribute_spacing.json");
+    let cases = Value::parse(json).unwrap();
+    let cases = cases.as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let name = case.get("name").and_then(Value::as_str).unwrap();
+        let input = case.get("input").and_then(Value::as_str).unwrap();
+        let expected = case.get("expected").and_then(Value::as_str).unwrap();
+        let mut s = Stream::from_source(input.as_bytes());
+        let fixer = PromotedPropertyAttributeSpacing;
+        if fixer.is_candidate(&s) {
+            fixer.fix(&mut s);
+        }
+        assert_eq!(String::from_utf8(s.render()).unwrap(), expected, "{name}");
+    }
+}

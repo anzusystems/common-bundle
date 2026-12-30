@@ -1,0 +1,24 @@
+[package]
+name = "anzu-ecs"
+version = "0.1.0"
+edition = "2024"
+description = "ecs-rust with the coding standard fixers of anzusystems/common-bundle"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# the commit of the blink binary in symplify/easy-coding-standard 13.4.0, see blink.version
+ecs-rust = { git = "https://github.com/ecsphp/ecs-src", rev = "8d19f43c3c5590442ac4a4a1f9bccdd709219656" }
+regex = "1.13.2"
+
+# as in ecs-rust: musl's allocator serializes the worker threads
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "3.7.3", default-features = false }
+
+# as the profile ECS builds its bundled binaries with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+strip = "symbols"
+panic = "abort"
