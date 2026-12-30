@@ -62,7 +62,7 @@
     "symfony/mcp-bundle": "^0.15",
     "symfony/rate-limiter": "^7.0|^8.0",
     "symfony/test-pack": "^1.0",
-    "symplify/easy-coding-standard": "^13.0"
+    "symplify/easy-coding-standard": "^13.4"
   },
   "suggest": {
     "psr/simple-cache": "Required by the \"mcp\" config section (^3.0)",

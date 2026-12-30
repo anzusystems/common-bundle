@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-# the commit of the blink binary in symplify/easy-coding-standard 13.4.0, see blink.version
+# the ecs-src commit of the blink binary in the supported ECS, see blink.version
 ecs-rust = { git = "https://github.com/ecsphp/ecs-src", rev = "8d19f43c3c5590442ac4a4a1f9bccdd709219656" }
 regex = "1.13.2"
 

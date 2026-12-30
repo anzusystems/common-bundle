@@ -2,7 +2,7 @@ use anzu_ecs::PromotedPropertyAttributeSpacing;
 use ecs_rust::extend::{Fixer, Stream};
 use ecs_rust::json::Value;
 
-/// The cases of tests/CodingStandard/Fixer/PromotedPropertyAttributeSpacingFixerTest.php
+/// Cases shared with tests/CodingStandard/Fixer/PromotedPropertyAttributeSpacingFixerTest.php
 #[test]
 fn fixes_like_the_php_fixer() {
     let json = include_str!("promoted_property_attribute_spacing.json");
@@ -21,8 +21,12 @@ fn fixes_like_the_php_fixer() {
 fn fix(src: &str) -> String {
     let mut s = Stream::from_source(src.as_bytes());
     let fixer = PromotedPropertyAttributeSpacing;
-    if fixer.is_candidate(&s) {
-        fixer.fix(&mut s);
-    }
-    String::from_utf8(s.render()).unwrap()
+    let changed = fixer.is_candidate(&s) && fixer.fix(&mut s);
+    let out = String::from_utf8(s.render()).unwrap();
+    assert_eq!(
+        changed,
+        out != src,
+        "fix() reports a change only when it changed the code"
+    );
+    out
 }

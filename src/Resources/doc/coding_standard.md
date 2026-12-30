@@ -23,11 +23,13 @@ It sets `ECS_BLINK_BIN` to the binary when it runs on Linux on amd64 and `tools/
 
 ## Upgrade of ECS
 
-A new version of ECS with a new `bin/blink.version` needs a new binary:
+A new version of ECS with a new `bin/blink.version` needs a new binary. Until then `BlinkBinaryTest` fails and projects with the new ECS run the PHP engine.
 
-1. Find the commit of [ecs-src](https://github.com/ecsphp/ecs-src) whose `rust/` directory has the tree hash in `bin/blink.version` of the new ECS (`ecs-rust-<hash>`).
-2. Set it as `rev` of `ecs-rust` in `tools/ecs/Cargo.toml`, write the new `blink.version` and run `cargo update -p ecs-rust` in `tools/ecs`.
-3. Push the branch. The workflow `ECS binaries` tests the port, checks `blink.version` against `rev`, builds the binary and commits it to `tools/ecs/bin`.
+1. Find the commit of [ecs-src](https://github.com/ecsphp/ecs-src) whose `rust/` directory has the tree hash in `vendor/symplify/easy-coding-standard/bin/blink.version` of the new ECS (`ecs-rust-<hash>`). `git rev-parse --short=12 <commit>:rust` prints the hash of a commit.
+2. Set it as `rev` of `ecs-rust` in `tools/ecs/Cargo.toml`, copy that `blink.version` to `tools/ecs/blink.version`, run `cargo update -p ecs-rust` in `tools/ecs` and raise `symplify/easy-coding-standard` in `composer.json`.
+3. Push the branch. The workflow `ECS binaries` tests the port, checks `blink.version` against `rev`, builds the binary and commits it to `tools/ecs/bin`. Pull that commit before the next push. GitHub does not start the checks of a commit pushed by a workflow, so approve or re-run them in the pull request.
+
+The pull request fails when the committed binary is not the one its source builds. `tools/ecs/rust-toolchain.toml` pins the Rust version, so the same source gives the same binary.
 
 The Rust API of ecs-rust can change between versions. When the build fails, port the change from the PHP fixer or the ECS docs into `tools/ecs/src`.
 
