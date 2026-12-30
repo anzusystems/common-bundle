@@ -32,16 +32,11 @@ final class BlinkBinary
         $version = trim((string) file_get_contents($toolsDir . '/blink.version'));
         $ecsVersion = is_file($ecsVersionFile) ? trim((string) file_get_contents($ecsVersionFile)) : '';
         if ($version !== $ecsVersion) {
-            fwrite(STDERR, sprintf("[WARNING] The blink binary of anzusystems/common-bundle is %s, ECS needs %s, so ECS runs in its PHP engine.\n", $version, $ecsVersion));
+            fwrite(STDERR, sprintf('[WARNING] The blink binary of anzusystems/common-bundle is %s, ECS needs %s, so ECS runs in its PHP engine.', $version, $ecsVersion) . PHP_EOL);
 
             return;
         }
 
-        $binary = $toolsDir . '/bin/ecs-linux-amd64';
-        // archive extraction can drop the executable bit, ECS does the same for its bundled binary
-        if (false === is_executable($binary)) {
-            chmod($binary, 0755);
-        }
-        putenv(self::ENV . '=' . $binary);
+        putenv(self::ENV . '=' . $toolsDir . '/bin/ecs-linux-amd64');
     }
 }
