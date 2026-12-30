@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # the ecs-src commit of the blink binary in the supported ECS, see blink.version
-ecs-rust = { git = "https://github.com/ecsphp/ecs-src", rev = "8d19f43c3c5590442ac4a4a1f9bccdd709219656" }
+ecs-rust = { git = "https://github.com/ecsphp/ecs-src", rev = "1dff3c4d6b94d16c8c6b4acf702d5a4810bc628e" }
 regex = "1.13.2"
 
 # as in ecs-rust: musl's allocator serializes the worker threads
