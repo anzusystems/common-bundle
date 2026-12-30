@@ -40,3 +40,6 @@ xdebug.log
 
 # Docker
 docker-compose.override.yml
+
+# Rust build of tools/ecs
+/tools/ecs/target

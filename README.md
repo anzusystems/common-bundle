@@ -225,6 +225,7 @@ Besides AnzuSystems' own
 common-bundle provides many functionalities, you can read about them in following categories:
 
 * [Argument Resolvers](Resources/doc/argument_resolvers.md)
+* [Coding Standard](src/Resources/doc/coding_standard.md)
 * [Debug](src/Resources/doc/debug.md)
 * [Exception Handlers](src/Resources/doc/exception_handlers.md)
 * [Fixtures](src/Resources/doc/fixtures.md)

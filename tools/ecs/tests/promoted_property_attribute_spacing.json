@@ -1,0 +1,52 @@
+[
+    {
+        "name": "all parameters with attributes",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Serialize]\n        private(set) string $headline,\n        #[Serialize]\n        private(set) string $perex,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Serialize]\n        private(set) string $headline,\n\n        #[Serialize]\n        private(set) string $perex,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "mix of parameters with and without attributes",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n        string $plain,\n        #[Serialize(type: Baz::class, strategy: Serialize::KEYS_VALUES)]\n        public readonly array $baz = [1, 2],\n        protected Qux $qux = new Qux(1, 2)\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n        string $plain,\n\n        #[Serialize(type: Baz::class, strategy: Serialize::KEYS_VALUES)]\n        public readonly array $baz = [1, 2],\n\n        protected Qux $qux = new Qux(1, 2)\n    ) {\n    }\n}"
+    },
+    {
+        "name": "blank line between parameters without attributes goes away",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        Example $decorated,\n\n        string $adminUrl,\n\n        #[Serialize]\n        public private(set) bool $changed,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        Example $decorated,\n        string $adminUrl,\n\n        #[Serialize]\n        public private(set) bool $changed,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "comment above a parameter without attributes keeps the blank lines",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar, // the front page\n        /**\n         * @var list<int>\n         */\n        private array $ids,\n        string $plain,\n        #[Serialize]\n        private(set) string $headline,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar, // the front page\n\n        /**\n         * @var list<int>\n         */\n        private array $ids,\n\n        string $plain,\n\n        #[Serialize]\n        private(set) string $headline,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "docblock and comment before a parameter",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Serialize]\n        private(set) string $headline, // shown on the front page\n        /**\n         * @var list<int>\n         */\n        #[Serialize]\n        private(set) array $ids,\n        // kept for the old clients\n        readonly int $legacy,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Serialize]\n        private(set) string $headline, // shown on the front page\n\n        /**\n         * @var list<int>\n         */\n        #[Serialize]\n        private(set) array $ids,\n\n        // kept for the old clients\n        readonly int $legacy,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "existing blank lines become one",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n\n        #[Serialize]\n        private(set) string $headline,\n\n\n        #[Serialize]\n        private(set) string $perex,\n\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Serialize]\n        private(set) string $headline,\n\n        #[Serialize]\n        private(set) string $perex,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "constructor without attributes",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n        private readonly Baz $baz,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n        private readonly Baz $baz,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "attributed parameter that is not promoted",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Autowire(param: 'kernel.debug')]\n        bool $debug,\n        private readonly Baz $baz,\n    ) {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        #[Autowire(param: 'kernel.debug')]\n        bool $debug,\n        private readonly Baz $baz,\n    ) {\n    }\n}"
+    },
+    {
+        "name": "single-line constructor",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(#[Serialize] private string $a, #[Serialize] private string $b)\n    {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(#[Serialize] private string $a, #[Serialize] private string $b)\n    {\n    }\n}"
+    },
+    {
+        "name": "method other than the constructor",
+        "input": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n    ) {\n    }\n\n    public function bar(\n        #[MapQueryString]\n        Query $query,\n        #[CurrentUser]\n        User $user,\n    ): void {\n    }\n}",
+        "expected": "<?php\nfinal class Foo\n{\n    public function __construct(\n        private readonly Bar $bar,\n    ) {\n    }\n\n    public function bar(\n        #[MapQueryString]\n        Query $query,\n        #[CurrentUser]\n        User $user,\n    ): void {\n    }\n}"
+    }
+]

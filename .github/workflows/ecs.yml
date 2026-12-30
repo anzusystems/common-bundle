@@ -1,0 +1,115 @@
+# Tests the Rust port of the coding standard fixers in tools/ecs and builds its Linux amd64 binary.
+# A push to a branch other than main commits the built binary to tools/ecs/bin. A pull request fails when the
+# committed binary is not the one its source builds.
+name: ECS binaries
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'src/CodingStandard/**'
+      - 'tools/ecs/**'
+      - '.github/workflows/ecs.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/CodingStandard/**'
+      - 'tools/ecs/**'
+      - '.github/workflows/ecs.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/ecs
+    steps:
+      - uses: actions/checkout@v4
+
+      # the toolchain of rust-toolchain.toml
+      - run: rustup toolchain install
+
+      - name: blink.version matches the ecs-src commit in Cargo.toml
+        run: |
+          rev=$(sed -n 's/^ecs-rust = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          git init -q /tmp/ecs-src
+          git -C /tmp/ecs-src fetch -q --depth 1 https://github.com/ecsphp/ecs-src "$rev"
+          expected="ecs-rust-$(git -C /tmp/ecs-src rev-parse --short=12 FETCH_HEAD:rust)"
+          echo "rev $rev, blink.version $(cat blink.version), expected $expected"
+          test "$(cat blink.version)" = "$expected"
+
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - working-directory: tools/ecs
+        run: |
+          rustup toolchain install
+          cargo build --profile dist --locked --target x86_64-unknown-linux-musl
+          mkdir -p ../../dist
+          cp target/x86_64-unknown-linux-musl/dist/anzu-ecs ../../dist/ecs-linux-amd64
+
+      # the binary runs and fixes a file with a rule of this bundle
+      - name: Smoke test
+        run: |
+          mkdir smoke
+          printf '<?php\nfinal class Foo\n{\n    public function __construct(\n        #[A]\n        private int $a,\n        #[B]\n        private int $b,\n    ) {\n    }\n}\n' > smoke/Foo.php
+          printf '{"rules": ["AnzuSystems\\\\CommonBundle\\\\CodingStandard\\\\Fixer\\\\PromotedPropertyAttributeSpacingFixer"]}' > smoke.json
+          dist/ecs-linux-amd64 list-checkers --all | grep -F 'MigrationPrimaryKeyFirstFixer'
+          dist/ecs-linux-amd64 --config smoke.json --fix smoke
+          grep -Pzq 'int \$a,\n\n        #\[B\]' smoke/Foo.php
+
+      - name: The committed binary is built from this source
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! cmp -s dist/ecs-linux-amd64 tools/ecs/bin/ecs-linux-amd64; then
+            echo "::error::tools/ecs/bin/ecs-linux-amd64 is not built from this source. A push of the branch commits the right one."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecs-linux-amd64
+          path: dist/ecs-linux-amd64
+
+  commit:
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ecs-linux-amd64
+          path: tools/ecs/bin
+
+      - run: |
+          chmod 755 tools/ecs/bin/ecs-linux-amd64
+          git add tools/ecs/bin
+          if git diff --cached --quiet; then
+            echo "The binary is up to date."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Build the ecs binary in tools/ecs/bin'
+          git push
