@@ -946,7 +946,8 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
   a whole number; both are `null` without the header.
 * In a batch request each tool call has its own record; `contextId` and `httpStatus` are shared by the request.
 
-`errorCode` of a `toolCall` is a `McpToolErrorCode`, and its `outcome` follows from it:
+In the channel `ext` the application that writes a `toolCall` with `ApiLogCollector::recordToolCall()` decides its
+`outcome` and `errorCode`. In the channel `mcp` the `errorCode` is a `McpToolErrorCode`, and the `outcome` follows from it:
 
 | `errorCode` | `outcome` | Cause |
 |---|---|---|
@@ -959,7 +960,7 @@ from the MCP session or `_meta.clientInfo`), `operation` (the tool, or `ApiLogCo
 | `internalError` | `error` | any other exception |
 | `toolError` | `error` | the tool returned an error result itself |
 
-A call without an error has `outcome: ok` and no `errorCode`. A `McpToolCallRejectedException` gets its code in the
+An MCP call without an error has `outcome: ok` and no `errorCode`. A `McpToolCallRejectedException` gets its code in the
 constructor and exposes it as the read-only `$errorCode`; a subclass of the host without a code has `rejected`.
 
 `anzu:api-log:create-collection` creates the collection and these indexes; another run changes nothing, and a different
