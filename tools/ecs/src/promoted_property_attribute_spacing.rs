@@ -97,14 +97,7 @@ fn find_parameters(s: &Stream, open: usize, close: usize) -> Vec<Span> {
     let mut start = open + 1;
     let mut i = start;
     while i < close {
-        let block_end = if s.kind(i) == Kind::AttributeStart {
-            s.attribute_end(i)
-        } else if s.is_any_punct(Some(i), &[b"(", b"[", b"{"]) {
-            s.match_forward(i)
-        } else {
-            None
-        };
-        if let Some(end) = block_end {
+        if let Some(end) = block_end(s, i) {
             i = end + 1;
             continue;
         }
@@ -120,6 +113,17 @@ fn find_parameters(s: &Stream, open: usize, close: usize) -> Vec<Span> {
         parameters.push((start, close - 1));
     }
     parameters
+}
+
+/// The last token of an attribute or a bracketed block that starts at i.
+fn block_end(s: &Stream, i: usize) -> Option<usize> {
+    if s.kind(i) == Kind::AttributeStart {
+        return s.attribute_end(i);
+    }
+    if s.is_any_punct(Some(i), &[b"(", b"[", b"{"]) {
+        return s.match_forward(i);
+    }
+    None
 }
 
 fn is_promotion(s: &Stream, i: usize) -> bool {
