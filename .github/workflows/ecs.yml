@@ -1,5 +1,5 @@
-# Tests the Rust port of the coding standard fixers in tools/ecs and builds its Linux binaries.
-# A push to a branch other than main commits the built binaries to tools/ecs/bin.
+# Tests the Rust port of the coding standard fixers in tools/ecs and builds its Linux amd64 binary.
+# A push to a branch other than main commits the built binary to tools/ecs/bin.
 name: ECS binaries
 
 on:
@@ -48,17 +48,7 @@ jobs:
       - run: cargo test --locked
 
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-amd64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-          - name: linux-arm64
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -66,13 +56,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-musl
 
       - working-directory: tools/ecs
         run: |
-          cargo build --profile dist --locked --target ${{ matrix.target }}
+          cargo build --profile dist --locked --target x86_64-unknown-linux-musl
           mkdir -p ../../dist
-          cp target/${{ matrix.target }}/dist/anzu-ecs ../../dist/ecs-${{ matrix.name }}
+          cp target/x86_64-unknown-linux-musl/dist/anzu-ecs ../../dist/ecs-linux-amd64
 
       # the binary runs and fixes a file with a rule of this bundle
       - name: Smoke test
@@ -80,14 +70,14 @@ jobs:
           mkdir smoke
           printf '<?php\nfinal class Foo\n{\n    public function __construct(\n        #[A]\n        private int $a,\n        #[B]\n        private int $b,\n    ) {\n    }\n}\n' > smoke/Foo.php
           printf '{"rules": ["AnzuSystems\\\\CommonBundle\\\\CodingStandard\\\\Fixer\\\\PromotedPropertyAttributeSpacingFixer"]}' > smoke.json
-          dist/ecs-${{ matrix.name }} list-checkers --all | grep -F 'MigrationPrimaryKeyFirstFixer'
-          dist/ecs-${{ matrix.name }} --config smoke.json --fix smoke
+          dist/ecs-linux-amd64 list-checkers --all | grep -F 'MigrationPrimaryKeyFirstFixer'
+          dist/ecs-linux-amd64 --config smoke.json --fix smoke
           grep -Pzq 'int \$a,\n\n        #\[B\]' smoke/Foo.php
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ecs-${{ matrix.name }}
-          path: dist/ecs-${{ matrix.name }}
+          name: ecs-linux-amd64
+          path: dist/ecs-linux-amd64
 
   commit:
     if: github.event_name == 'push' && github.ref != 'refs/heads/main'
@@ -100,18 +90,17 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: ecs-linux-*
-          merge-multiple: true
+          name: ecs-linux-amd64
           path: tools/ecs/bin
 
       - run: |
-          chmod 755 tools/ecs/bin/ecs-linux-*
+          chmod 755 tools/ecs/bin/ecs-linux-amd64
           git add tools/ecs/bin
           if git diff --cached --quiet; then
-            echo "The binaries are up to date."
+            echo "The binary is up to date."
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Build the ecs binaries in tools/ecs/bin'
+          git commit -m 'Build the ecs binary in tools/ecs/bin'
           git push

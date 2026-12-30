@@ -9,7 +9,7 @@ The bundle has two fixers for [ECS](https://github.com/ecsphp/ecs). Register the
 
 ECS runs `vendor/bin/ecs check` in its fast blink engine when the engine knows every rule of `ecs.php`. The engine bundled with ECS does not know these two fixers, so ECS falls back to its PHP engine.
 
-`tools/ecs` is a build of the engine with both fixers, for Linux on amd64 and arm64. Point ECS at it with `ECS_BLINK_BIN`:
+`tools/ecs` is a build of the engine with both fixers, for Linux on amd64. On another platform ECS uses its PHP engine. Point ECS at it with `ECS_BLINK_BIN`:
 
 ```bash
 ECS_BLINK_BIN="$(vendor/anzusystems/common-bundle/tools/ecs/blink-bin)" vendor/bin/ecs check
@@ -19,11 +19,11 @@ ECS_BLINK_BIN="$(vendor/anzusystems/common-bundle/tools/ecs/blink-bin)" vendor/b
 
 ## Upgrade of ECS
 
-A new version of ECS with a new `bin/blink.version` needs new binaries:
+A new version of ECS with a new `bin/blink.version` needs a new binary:
 
 1. Find the commit of [ecs-src](https://github.com/ecsphp/ecs-src) whose `rust/` directory has the tree hash in `bin/blink.version` of the new ECS (`ecs-rust-<hash>`).
 2. Set it as `rev` of `ecs-rust` in `tools/ecs/Cargo.toml`, write the new `blink.version` and run `cargo update -p ecs-rust` in `tools/ecs`.
-3. Push the branch. The workflow `ECS binaries` tests the port, checks `blink.version` against `rev`, builds both binaries and commits them to `tools/ecs/bin`.
+3. Push the branch. The workflow `ECS binaries` tests the port, checks `blink.version` against `rev`, builds the binary and commits it to `tools/ecs/bin`.
 
 The Rust API of ecs-rust can change between versions. When the build fails, port the change from the PHP fixer or the ECS docs into `tools/ecs/src`.
 

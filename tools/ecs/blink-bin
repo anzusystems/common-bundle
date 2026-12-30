@@ -11,11 +11,10 @@ ecs_version_file=${1:-vendor/symplify/easy-coding-standard/bin/blink.version}
 
 [ "$(uname -s)" = Linux ] || exit 0
 case $(uname -m) in
-    x86_64 | amd64) arch=amd64 ;;
-    aarch64 | arm64) arch=arm64 ;;
+    x86_64 | amd64) ;;
     *) exit 0 ;;
 esac
 [ "$(cat "$ecs_version_file" 2>/dev/null)" = "$(cat "$dir/blink.version")" ] || exit 0
-[ -x "$dir/bin/ecs-linux-$arch" ] || exit 0
+[ -x "$dir/bin/ecs-linux-amd64" ] || exit 0
 
-echo "$dir/bin/ecs-linux-$arch"
+echo "$dir/bin/ecs-linux-amd64"
